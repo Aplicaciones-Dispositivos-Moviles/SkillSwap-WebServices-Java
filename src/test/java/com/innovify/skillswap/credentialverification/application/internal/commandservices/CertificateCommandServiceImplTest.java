@@ -488,6 +488,27 @@ class CertificateCommandServiceImplTest {
     }
 
     @Test
+    void resolve_asRejected_keepsTheReasonOnTheCertificate() {
+        Certificate suspicious = suspiciousCertificate();
+
+        var result = service.handle(new ResolveCertificateDisputeCommand(suspicious.getId(), false,
+                "  La firma no coincide  "));
+
+        assertThat(result.value().getResolutionNotes()).isEqualTo("La firma no coincide");
+        assertThat(repository.findById(suspicious.getId()).orElseThrow().getResolutionNotes())
+                .isEqualTo("La firma no coincide");
+    }
+
+    @Test
+    void resolve_asAuthenticWithAReason_keepsNoNotes() {
+        Certificate suspicious = suspiciousCertificate();
+
+        var result = service.handle(new ResolveCertificateDisputeCommand(suspicious.getId(), true, "Todo en orden"));
+
+        assertThat(result.value().getResolutionNotes()).isNull();
+    }
+
+    @Test
     void resolve_asRejectedWithoutAReason_publishesNoReason() {
         Certificate suspicious = suspiciousCertificate();
 

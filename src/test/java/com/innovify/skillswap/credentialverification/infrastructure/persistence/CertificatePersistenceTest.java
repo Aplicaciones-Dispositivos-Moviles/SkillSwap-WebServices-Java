@@ -158,5 +158,19 @@ class CertificatePersistenceTest extends PostgresIntegrationTest {
         assertThat(loaded.getStatus()).isEqualTo(VerificationStatus.VERIFIED);
         assertThat(loaded.getVerificationMethod()).isEqualTo(VerificationMethod.MANUAL);
         assertThat(loaded.getVerifiedAt()).isNotNull();
+        assertThat(loaded.getResolutionNotes()).isNull();
+    }
+
+    @Test
+    void rejectedDispute_persistsTheResolutionNotes() {
+        Certificate saved = repository.save(assessed(1, "hash-b", null, null, 60));
+
+        Certificate certificate = repository.findById(saved.getId()).orElseThrow();
+        certificate.resolveDispute(false, "Same file as another student.");
+        repository.save(certificate);
+
+        Certificate loaded = repository.findById(saved.getId()).orElseThrow();
+        assertThat(loaded.getStatus()).isEqualTo(VerificationStatus.REJECTED);
+        assertThat(loaded.getResolutionNotes()).isEqualTo("Same file as another student.");
     }
 }

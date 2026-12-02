@@ -203,6 +203,7 @@ class CertificateDisputeResolutionFlowIntegrationTest extends PostgresIntegratio
 
         MvcResult certificate = call(get(CERTIFICATES + "/" + certificateId), anaToken, null);
         assertThat((String) read(certificate, "$.status")).isEqualTo("Verified");
+        assertThat((Object) read(certificate, "$.resolutionNotes")).isNull();
 
         assertThat(pushSender.sent()).singleElement().satisfies(push -> {
             assertThat(push.deviceToken()).isEqualTo(ANA_DEVICE);
@@ -231,6 +232,7 @@ class CertificateDisputeResolutionFlowIntegrationTest extends PostgresIntegratio
         assertThat(status(resolved)).as(body(resolved)).isEqualTo(200);
         MvcResult certificate = call(get(CERTIFICATES + "/" + certificateId), anaToken, null);
         assertThat((String) read(certificate, "$.status")).isEqualTo("Rejected");
+        assertThat((String) read(certificate, "$.resolutionNotes")).isEqualTo("Same file as another student.");
 
         assertThat(pushSender.sent()).singleElement().satisfies(push -> {
             assertThat(push.deviceToken()).isEqualTo(ANA_DEVICE);
@@ -252,8 +254,10 @@ class CertificateDisputeResolutionFlowIntegrationTest extends PostgresIntegratio
         assertThat(status(resolved)).as(body(resolved)).isEqualTo(200);
         assertThat(queryString("SELECT length(resolution_notes) FROM disputes"))
                 .isEqualTo(String.valueOf(notes.length()));
-        assertThat((String) read(call(get(CERTIFICATES + "/" + certificateId), anaToken, null), "$.status"))
-                .isEqualTo("Rejected");
+        MvcResult certificate = call(get(CERTIFICATES + "/" + certificateId), anaToken, null);
+        assertThat((String) read(certificate, "$.status")).isEqualTo("Rejected");
+        assertThat((String) read(certificate, "$.resolutionNotes"))
+                .hasSize(ResolveCertificateDisputeCommand.MAX_REASON_LENGTH).startsWith("Fraud.").endsWith("…");
         assertThat(pushSender.sent()).singleElement().satisfies(push -> {
             String reason = push.notification().body().substring(push.notification().body().indexOf("Fraud."));
             assertThat(reason).hasSize(ResolveCertificateDisputeCommand.MAX_REASON_LENGTH).endsWith("…");

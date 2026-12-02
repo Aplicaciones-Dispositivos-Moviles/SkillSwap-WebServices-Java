@@ -31,6 +31,7 @@ public class Certificate {
     public static final int MAX_URL_LENGTH = 2048;
     public static final int MAX_QR_PAYLOAD_LENGTH = 4096;
     public static final int MAX_OCR_TEXT_LENGTH = 50000;
+    public static final int MAX_RESOLUTION_NOTES_LENGTH = 500;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -95,6 +96,10 @@ public class Certificate {
     /** Whether the holder read by the OCR is not the registered name of the owner. */
     @Column(name = "holder_name_mismatch", nullable = false)
     private boolean holderNameMismatch;
+
+    /** Why the Verificador senior rejected the certificate when resolving its dispute; null otherwise. */
+    @Column(name = "resolution_notes", length = MAX_RESOLUTION_NOTES_LENGTH)
+    private String resolutionNotes;
 
     /** Required by JPA. */
     protected Certificate() {
@@ -203,11 +208,26 @@ public class Certificate {
      * @throws DomainException when the certificate is not suspicious
      */
     public Certificate resolveDispute(boolean isAuthentic) {
+        return resolveDispute(isAuthentic, null);
+    }
+
+    /**
+     * Applies the decision of the verifier and, when the certificate is rejected, keeps their observations so the
+     * student knows why. The notes of a certificate upheld as authentic are not kept.
+     *
+     * @param resolutionNotes why it was rejected (optional, up to {@value #MAX_RESOLUTION_NOTES_LENGTH} characters)
+     * @throws DomainException when the certificate is not suspicious or the notes are too long
+     */
+    public Certificate resolveDispute(boolean isAuthentic, String resolutionNotes) {
         ensureStatus(VerificationStatus.SUSPICIOUS, "Only a suspicious certificate can be resolved.");
+        String notes = isAuthentic
+                ? null
+                : clean(resolutionNotes, MAX_RESOLUTION_NOTES_LENGTH, "The resolution notes");
 
         this.status = isAuthentic ? VerificationStatus.VERIFIED : VerificationStatus.REJECTED;
         this.verificationMethod = VerificationMethod.MANUAL;
         this.verifiedAt = Instant.now();
+        this.resolutionNotes = notes;
         return this;
     }
 
@@ -314,5 +334,10 @@ public class Certificate {
     /** Whether the holder read by the OCR is not the registered name of the owner. */
     public boolean hasHolderNameMismatch() {
         return holderNameMismatch;
+    }
+
+    /** Why the Verificador senior rejected the certificate; null when it was not rejected or no reason was given. */
+    public String getResolutionNotes() {
+        return resolutionNotes;
     }
 }

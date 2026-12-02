@@ -176,7 +176,8 @@ public class CertificateCommandServiceImpl implements CertificateCommandService 
 
         Certificate resolved;
         try {
-            certificate.resolveDispute(command.isAuthentic());
+            // A rejected certificate keeps the reason, so the student can read it in the app as well.
+            certificate.resolveDispute(command.isAuthentic(), reason);
             resolved = certificateRepository.save(certificate);
         } catch (RuntimeException exception) {
             log.error("Could not resolve the certificate {}", command.certificateId(), exception);

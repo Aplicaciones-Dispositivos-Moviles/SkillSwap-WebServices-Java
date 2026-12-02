@@ -184,6 +184,38 @@ class CertificateTest {
     }
 
     @Test
+    void resolveDispute_rejected_keepsTheNotesOfTheReviewerStripped() {
+        Certificate certificate = newSuspicious().resolveDispute(false, "  Same file as another student.  ");
+
+        assertThat(certificate.getStatus()).isEqualTo(VerificationStatus.REJECTED);
+        assertThat(certificate.getResolutionNotes()).isEqualTo("Same file as another student.");
+    }
+
+    @Test
+    void resolveDispute_upheld_doesNotKeepTheNotes() {
+        Certificate certificate = newSuspicious().resolveDispute(true, "The issuer confirmed it.");
+
+        assertThat(certificate.getStatus()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(certificate.getResolutionNotes()).isNull();
+    }
+
+    @Test
+    void resolveDispute_rejectedWithoutNotes_leavesThemNull() {
+        assertThat(newSuspicious().resolveDispute(false).getResolutionNotes()).isNull();
+        assertThat(newSuspicious().resolveDispute(false, "   ").getResolutionNotes()).isNull();
+    }
+
+    @Test
+    void resolveDispute_withNotesTooLong_throwsDomainExceptionAndChangesNothing() {
+        Certificate certificate = newSuspicious();
+        String tooLong = "x".repeat(Certificate.MAX_RESOLUTION_NOTES_LENGTH + 1);
+
+        assertThatThrownBy(() -> certificate.resolveDispute(false, tooLong)).isInstanceOf(DomainException.class);
+        assertThat(certificate.getStatus()).isEqualTo(VerificationStatus.SUSPICIOUS);
+        assertThat(certificate.getResolutionNotes()).isNull();
+    }
+
+    @Test
     void resolveDispute_onAPendingCertificate_throwsDomainException() {
         assertThatThrownBy(() -> newPending().resolveDispute(true)).isInstanceOf(DomainException.class);
     }

@@ -121,6 +121,12 @@ public final class FakeModerationFacades {
         }
 
         @Override
+        public List<com.innovify.skillswap.credentialverification.application.acl.CertificateMatchView>
+                getCertificateMatches(int certificateId) {
+            return List.of();
+        }
+
+        @Override
         public CertificateReviewOutcome resolveSuspiciousCertificate(int certificateId, boolean authentic,
                                                                      String reason) {
             decisions.add(new Decision(certificateId, authentic, reason));

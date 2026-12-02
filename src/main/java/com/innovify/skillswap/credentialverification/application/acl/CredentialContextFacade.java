@@ -29,6 +29,14 @@ public interface CredentialContextFacade {
     Optional<CertificateReviewView> getCertificateForReview(int certificateId);
 
     /**
+     * The certificates of other accounts that share the file hash, the certificate number or the verification code
+     * with this one, whatever their status, so the reviewer can compare them. Each appears once with every reason it
+     * matches; from the oldest to the newest, at most a few. Nothing about their owners. Empty when the certificate
+     * does not exist or nothing matches.
+     */
+    List<CertificateMatchView> getCertificateMatches(int certificateId);
+
+    /**
      * Applies the decision of the verifier on a suspicious certificate: authentic moves it to Verified, otherwise
      * to Rejected. The reason is the observation of the reviewer, sent to the student with the push notification
      * of a rejection (ignored when authentic). It joins the transaction of the caller, if any, and never throws: a

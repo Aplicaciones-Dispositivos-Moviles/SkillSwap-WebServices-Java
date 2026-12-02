@@ -1,6 +1,7 @@
 package com.innovify.skillswap.moderationdisputes.interfaces.rest;
 
 import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
+import com.innovify.skillswap.credentialverification.application.acl.CertificateMatchView;
 import com.innovify.skillswap.iam.domain.model.aggregates.User;
 import com.innovify.skillswap.moderationdisputes.application.commandservices.DisputeCommandService;
 import com.innovify.skillswap.moderationdisputes.application.queryservices.DisputeQueryService;
@@ -19,6 +20,7 @@ import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import java.util.List;
 import org.springframework.context.MessageSource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -83,8 +85,10 @@ public class DisputesController {
     }
 
     /**
-     * The dispute with the certificate under review: the data read by the OCR, its risk and a temporary link to the
-     * file. Only its reviewer can read it. 200, 403 or 404.
+     * The dispute with the certificate under review: the data read by the OCR, its risk, how its holder compares with
+     * the registered name and a temporary link to the file; plus the certificates of other accounts with the same
+     * file, number or code (matches), without their owners, so the reviewer can compare them. Only its reviewer can
+     * read it. 200, 403 or 404.
      */
     @GetMapping("/{id:\\d+}/evidence")
     @PreAuthorize("hasRole('STUDENT')")
@@ -100,7 +104,10 @@ public class DisputesController {
                     ModerationDisputesError.NOT_ASSIGNED_REVIEWER);
         }
         var certificate = queryService.getCertificateEvidence(dispute.get()).orElse(null);
-        return ResponseEntity.ok(DisputeResourceAssemblers.toResource(dispute.get(), certificate));
+        List<CertificateMatchView> matches = certificate == null
+                ? List.of()
+                : queryService.getCertificateMatches(dispute.get());
+        return ResponseEntity.ok(DisputeResourceAssemblers.toResource(dispute.get(), certificate, matches));
     }
 
     /**

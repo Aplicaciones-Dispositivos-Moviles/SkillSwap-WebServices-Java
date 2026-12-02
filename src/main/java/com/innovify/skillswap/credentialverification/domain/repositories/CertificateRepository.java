@@ -31,6 +31,14 @@ public interface CertificateRepository {
     /** Whether a different user already uploaded a file with this hash. */
     boolean existsByFileHashExcludingOwner(int ownerId, String fileHash);
 
+    /**
+     * The certificates of other users that share the file hash, the certificate number or the verification code with
+     * a certificate, whatever their status, from the oldest to the newest and at most {@code limit}. The number and
+     * the code are compared as the aggregate stores them (normalized); a null one matches nothing.
+     */
+    List<Certificate> findMatchesExcludingOwner(int ownerId, int certificateId, String fileHash,
+                                                String certificateNumber, String verificationCode, int limit);
+
     /** The certificates created from {@code from} (inclusive) until {@code to} (exclusive), whatever their status. */
     List<Certificate> findCreatedBetween(Instant from, Instant to);
 }

@@ -26,10 +26,11 @@ class CredentialContextFacadeImplTest {
 
     private final FakeCertificateRepository repository = new FakeCertificateRepository();
     private final FakeFileStorageService storage = new FakeFileStorageService();
+    private final FakeIamContextFacade iam = new FakeIamContextFacade();
     private final CredentialContextFacadeImpl facade = new CredentialContextFacadeImpl(repository,
             new CertificateCommandServiceImpl(repository, new DefaultCertificateRiskScorer(), new HolderNameMatcher(),
                     storage, new FakeIamContextFacade(), new FakeDomainEventPublisher(), TestMessagesHolder.SOURCE),
-            new CertificateQueryServiceImpl(repository, storage));
+            new CertificateQueryServiceImpl(repository, storage), iam, new HolderNameMatcher());
 
     /** The real message bundles. */
     private static final class TestMessagesHolder {
@@ -195,5 +196,77 @@ class CredentialContextFacadeImplTest {
         assertThat(facade.getMostFrequentCertifications(from, to, 0)).isEmpty();
         assertThat(facade.getMostFrequentCertifications(to, from, 10)).isEmpty();
         assertThat(facade.getMostFrequentCertifications(null, to, 10)).isEmpty();
+    }
+
+    // ---------- Matches and holder comparison (US35) ----------
+
+    private Certificate withData(int ownerId, String hash, String holder, String number, String code, int score) {
+        Certificate certificate = new Certificate(ownerId, hash, "certificates/" + ownerId + "/" + hash + ".jpg")
+                .applyExtractedData(holder, "Coursera", "Backend", LocalDate.of(2025, 3, 10), 40, number, code,
+                        null, null, "ocr text")
+                .assessRisk(new RiskAssessment(score));
+        return repository.save(certificate);
+    }
+
+    @Test
+    void getCertificateMatches_listsEachCertificateOfOtherAccountsOnceWithEveryReason() {
+        Certificate original = withData(8, "same-hash", "Bob", "N-1", "C-1", 0);
+        Certificate byNumber = withData(9, "other-hash", "Dan", "N-1", null, 0);
+        withData(7, "own-hash", "Ana Perez", "N-1", "C-1", 0);                   // same owner: left out
+        Certificate reviewed = withData(7, "same-hash", "Ana Perez", "N-1", "C-1", 60);
+
+        List<CertificateMatchView> matches = facade.getCertificateMatches(reviewed.getId());
+
+        assertThat(matches).extracting(CertificateMatchView::certificateId)
+                .containsExactly(original.getId(), byNumber.getId());
+        assertThat(matches.get(0).matchedBy()).containsExactly(CertificateMatchView.DUPLICATE_FILE,
+                CertificateMatchView.DUPLICATE_CERTIFICATE_NUMBER, CertificateMatchView.DUPLICATE_VERIFICATION_CODE);
+        assertThat(matches.get(1).matchedBy()).containsExactly(CertificateMatchView.DUPLICATE_CERTIFICATE_NUMBER);
+        assertThat(matches.get(0).holderName()).isEqualTo("Bob");
+        assertThat(matches.get(0).fileUrl()).isNotBlank();
+    }
+
+    @Test
+    void getCertificateMatches_withoutMatchesOrCertificate_isEmpty() {
+        Certificate alone = withData(7, "unique-hash", "Ana Perez", "N-7", "C-7", 0);
+
+        assertThat(facade.getCertificateMatches(alone.getId())).isEmpty();
+        assertThat(facade.getCertificateMatches(999)).isEmpty();
+    }
+
+    @Test
+    void getCertificateMatches_isLimited() {
+        for (int owner = 10; owner < 10 + CredentialContextFacadeImpl.MAX_CERTIFICATE_MATCHES + 2; owner++) {
+            withData(owner, "copied-hash", "Someone", null, null, 0);
+        }
+        Certificate reviewed = withData(7, "copied-hash", "Ana Perez", null, null, 60);
+
+        assertThat(facade.getCertificateMatches(reviewed.getId()))
+                .hasSize(CredentialContextFacadeImpl.MAX_CERTIFICATE_MATCHES);
+    }
+
+    @Test
+    void getCertificateForReview_comparesTheHolderWithTheRegisteredName() {
+        iam.withFullName(7, "Ana Pérez García").withFullName(8, "Bob Smith");
+        Certificate matching = withData(7, "h-match", "ANA PEREZ", null, null, 0);
+        Certificate differing = withData(8, "h-diff", "Carla Ruiz", null, null, 0);
+        Certificate withoutName = withData(9, "h-noname", "Dan Diaz", null, null, 0);
+        Certificate withoutHolder = withData(7, "h-noholder", null, null, null, 0);
+        Certificate flagged = repository.save(new Certificate(7, "h-flag", "certificates/7/h-flag.jpg")
+                .applyExtractedData("Eva Lopez", "Coursera", "Backend", LocalDate.of(2025, 3, 10), 40, null, null,
+                        null, null, "ocr text")
+                .flagHolderNameMismatch()
+                .assessRisk(new RiskAssessment(60)));
+
+        assertThat(facade.getCertificateForReview(matching.getId()).orElseThrow().holderNameComparison())
+                .isEqualTo("Match");
+        assertThat(facade.getCertificateForReview(differing.getId()).orElseThrow().holderNameComparison())
+                .isEqualTo("Mismatch");
+        assertThat(facade.getCertificateForReview(withoutName.getId()).orElseThrow().holderNameComparison())
+                .isEqualTo("NotComparable");
+        assertThat(facade.getCertificateForReview(withoutHolder.getId()).orElseThrow().holderNameComparison())
+                .isEqualTo("NotComparable");
+        assertThat(facade.getCertificateForReview(flagged.getId()).orElseThrow().holderNameComparison())
+                .isEqualTo("Mismatch");
     }
 }

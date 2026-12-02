@@ -21,10 +21,11 @@ import java.time.LocalDate;
  * @param holderNameMismatch whether the holder is not the registered name of the owner
  * @param createdAt          when it was registered (UTC)
  * @param fileUrl            temporary signed URL to view the file
+ * @param holderNameComparison Match, Mismatch or NotComparable (see {@link HolderNameComparison})
  */
 public record CertificateReviewView(int id, int ownerId, String holderName, String institutionName,
                                     String courseName, LocalDate issueDate, String certificateNumber,
                                     String verificationCode, String verificationUrl, String status,
                                     String riskLevel, boolean holderNameMismatch, Instant createdAt,
-                                    String fileUrl) {
+                                    String fileUrl, String holderNameComparison) {
 }

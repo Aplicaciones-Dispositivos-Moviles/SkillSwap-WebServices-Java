@@ -26,6 +26,7 @@ public final class CertificateResourceFromEntityAssembler {
                 entity.getCreatedAt(),
                 entity.getVerifiedAt(),
                 fileUrl,
-                entity.hasHolderNameMismatch());
+                entity.hasHolderNameMismatch(),
+                entity.getResolutionNotes());
     }
 }

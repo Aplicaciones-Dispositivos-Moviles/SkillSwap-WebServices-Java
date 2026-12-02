@@ -1,5 +1,6 @@
 package com.innovify.skillswap.credentialverification.interfaces.rest.resources;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -25,6 +26,8 @@ import java.time.LocalDate;
  * @param fileUrl           temporary signed URL to view the file (expires in 15 minutes)
  * @param holderNameMismatch whether the holder is not the registered name of the owner (the certificate is then
  *                          suspicious and escalated to a verifier)
+ * @param resolutionNotes   why the Verificador senior rejected it when resolving its dispute (US35); null when it
+ *                          was not rejected that way. The reasons it was suspicious are not exposed
  */
 public record CertificateResource(
         int id,
@@ -43,5 +46,6 @@ public record CertificateResource(
         Instant createdAt,
         Instant verifiedAt,
         String fileUrl,
-        boolean holderNameMismatch) {
+        boolean holderNameMismatch,
+        @Schema(nullable = true) String resolutionNotes) {
 }

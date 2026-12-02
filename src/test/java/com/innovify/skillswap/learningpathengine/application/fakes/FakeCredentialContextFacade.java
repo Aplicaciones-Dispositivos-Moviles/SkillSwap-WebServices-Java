@@ -97,4 +97,10 @@ public class FakeCredentialContextFacade implements CredentialContextFacade {
             resolveSuspiciousCertificate(int certificateId, boolean authentic, String reason) {
         return com.innovify.skillswap.credentialverification.application.acl.CertificateReviewOutcome.NOT_FOUND;
     }
+
+    @Override
+    public List<com.innovify.skillswap.credentialverification.application.acl.CertificateMatchView>
+            getCertificateMatches(int certificateId) {
+        return List.of();
+    }
 }

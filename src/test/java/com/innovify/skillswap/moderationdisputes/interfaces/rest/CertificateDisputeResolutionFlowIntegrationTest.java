@@ -133,6 +133,26 @@ class CertificateDisputeResolutionFlowIntegrationTest extends PostgresIntegratio
         return result;
     }
 
+    private MvcResult upload(String token, byte[] file, String holderName, String courseName, String number,
+                             String code) throws Exception {
+        MvcResult result = mockMvc.perform(multipart(CERTIFICATES)
+                        .file(new MockMultipartFile("file", "certificate", "image/jpeg", file))
+                        .param("holderName", holderName)
+                        .param("institutionName", "Coursera")
+                        .param("courseName", courseName)
+                        .param("issueDate", "2025-03-10")
+                        .param("certificateNumber", number)
+                        .param("verificationCode", code)
+                        .header("Authorization", "Bearer " + token))
+                .andReturn();
+        assertThat(status(result)).as(body(result)).isEqualTo(201);
+        return result;
+    }
+
+    private MvcResult evidence(int disputeId, String token) throws Exception {
+        return call(get(DISPUTES + "/" + disputeId + "/evidence"), token, null);
+    }
+
     /** Bob registered the file first, so the copy Ana registers is suspicious and escalated to the senior. */
     private int suspiciousCertificateOfAna(String courseName) throws Exception {
         upload(bobToken, jpeg("shared-file"), "Bob", "Other course");
@@ -262,5 +282,78 @@ class CertificateDisputeResolutionFlowIntegrationTest extends PostgresIntegratio
             String reason = push.notification().body().substring(push.notification().body().indexOf("Fraud."));
             assertThat(reason).hasSize(ResolveCertificateDisputeCommand.MAX_REASON_LENGTH).endsWith("…");
         });
+    }
+
+    // ---------- Evidence: certificates to compare (US35) ----------
+
+    @Test
+    @DisplayName("Evidence: the same file of another account is a match, without anything about that account")
+    void evidence_ofACopiedFile_listsTheOriginalWithoutItsOwner() throws Exception {
+        int certificateId = suspiciousCertificateOfAna("Fundamentos de HTTP");
+        String bobCertificate = queryString("SELECT id FROM certificates WHERE course_name = 'Other course'");
+
+        MvcResult result = evidence(onlyDisputeId(), carlaToken);
+
+        assertThat(status(result)).as(body(result)).isEqualTo(200);
+        assertThat((Integer) read(result, "$.certificate.id")).isEqualTo(certificateId);
+        assertThat((String) read(result, "$.certificate.holderNameComparison")).isEqualTo("NotComparable");
+        List<Map<String, Object>> matches = read(result, "$.matches");
+        assertThat(matches).singleElement().satisfies(match -> {
+            assertThat(match.get("certificateId")).isEqualTo(Integer.parseInt(bobCertificate));
+            assertThat(match.get("matchedBy")).isEqualTo(List.of("DuplicateFile"));
+            assertThat(match.get("holderName")).isEqualTo("Bob");
+            assertThat(match.get("courseName")).isEqualTo("Other course");
+            assertThat((String) match.get("fileUrl")).isNotBlank();
+            assertThat(match).doesNotContainKeys("ownerId", "username", "fullName", "email");
+        });
+        assertThat(body(result)).doesNotContain("bob@upc.edu.pe");
+    }
+
+    @Test
+    @DisplayName("Evidence: matches by number with another file, each certificate once with all its reasons")
+    void evidence_ofARepeatedNumberAndCode_listsEachCertificateOnceOldestFirst() throws Exception {
+        upload(bobToken, jpeg("bob-first"), "Bob", "First course", "N-100", "C-100");
+        upload(bobToken, jpeg("bob-second"), "Bob", "Second course", "N-100", "C-999");
+        MvcResult ana = upload(anaToken, jpeg("ana-own"), "Ana Pérez", "Fundamentos de HTTP", "N-100", "C-100");
+        assertThat((String) read(ana, "$.status")).isEqualTo("Suspicious");
+
+        MvcResult result = evidence(onlyDisputeId(), carlaToken);
+
+        assertThat(status(result)).as(body(result)).isEqualTo(200);
+        List<String> courses = read(result, "$.matches[*].courseName");
+        assertThat(courses).containsExactly("First course", "Second course");
+        List<String> first = read(result, "$.matches[0].matchedBy");
+        List<String> second = read(result, "$.matches[1].matchedBy");
+        assertThat(first).containsExactly("DuplicateCertificateNumber", "DuplicateVerificationCode");
+        assertThat(second).containsExactly("DuplicateCertificateNumber");
+    }
+
+    @Test
+    @DisplayName("Evidence: a certificate that coincides in file, number and code appears once")
+    void evidence_ofACertificateThatCoincidesInEverything_listsItOnce() throws Exception {
+        upload(bobToken, jpeg("same-everything"), "Bob", "Other course", "N-200", "C-200");
+        upload(anaToken, jpeg("same-everything"), "Ana Pérez", "Fundamentos de HTTP", "N-200", "C-200");
+
+        MvcResult result = evidence(onlyDisputeId(), carlaToken);
+
+        List<List<String>> matchedBy = read(result, "$.matches[*].matchedBy");
+        assertThat(matchedBy).containsExactly(
+                List.of("DuplicateFile", "DuplicateCertificateNumber", "DuplicateVerificationCode"));
+    }
+
+    @Test
+    @DisplayName("Evidence: without coincidences the matches are empty, and only the reviewer can read it")
+    void evidence_withoutCoincidences_hasNoMatchesAndIsOnlyForTheReviewer() throws Exception {
+        suspiciousCertificateOfAna("Fundamentos de HTTP");
+        execute("DELETE FROM certificates WHERE course_name = 'Other course'");
+        int disputeId = onlyDisputeId();
+
+        MvcResult result = evidence(disputeId, carlaToken);
+
+        assertThat(status(result)).as(body(result)).isEqualTo(200);
+        List<Object> matches = read(result, "$.matches");
+        assertThat(matches).isEmpty();
+        assertThat(status(evidence(disputeId, bobToken))).isEqualTo(403);
+        assertThat(status(evidence(disputeId, anaToken))).isEqualTo(403);
     }
 }

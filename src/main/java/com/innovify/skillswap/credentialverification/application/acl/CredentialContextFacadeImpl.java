@@ -7,7 +7,11 @@ import com.innovify.skillswap.credentialverification.domain.model.aggregates.Cer
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateDisputeCommand;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationStatus;
 import com.innovify.skillswap.credentialverification.domain.repositories.CertificateRepository;
+import com.innovify.skillswap.credentialverification.domain.services.HolderNameMatcher;
+import com.innovify.skillswap.iam.application.acl.IamContextFacade;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Objects;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -25,16 +29,25 @@ public class CredentialContextFacadeImpl implements CredentialContextFacade {
     private static final Set<VerificationStatus> EVIDENCE_STATUSES =
             Set.of(VerificationStatus.UNVERIFIED, VerificationStatus.VERIFIED);
 
+    /** The most certificates already registered that the reviewer gets to compare. */
+    public static final int MAX_CERTIFICATE_MATCHES = 5;
+
     private final CertificateRepository certificateRepository;
     private final CertificateCommandService commandService;
     private final CertificateQueryService queryService;
+    private final IamContextFacade iamContextFacade;
+    private final HolderNameMatcher holderNameMatcher;
 
     public CredentialContextFacadeImpl(CertificateRepository certificateRepository,
                                        CertificateCommandService commandService,
-                                       CertificateQueryService queryService) {
+                                       CertificateQueryService queryService,
+                                       IamContextFacade iamContextFacade,
+                                       HolderNameMatcher holderNameMatcher) {
         this.certificateRepository = certificateRepository;
         this.commandService = commandService;
         this.queryService = queryService;
+        this.iamContextFacade = iamContextFacade;
+        this.holderNameMatcher = holderNameMatcher;
     }
 
     @Override
@@ -76,7 +89,62 @@ public class CredentialContextFacadeImpl implements CredentialContextFacade {
                 certificate.getCertificateNumber(), certificate.getVerificationCode(),
                 certificate.getVerificationUrl(), certificate.getStatus().value(),
                 certificate.getRiskAssessment() == null ? null : certificate.getRiskAssessment().level().value(),
-                certificate.hasHolderNameMismatch(), certificate.getCreatedAt(), fileUrlOf(certificate)));
+                certificate.hasHolderNameMismatch(), certificate.getCreatedAt(), fileUrlOf(certificate),
+                holderNameComparison(certificate).value()));
+    }
+
+    @Override
+    public List<CertificateMatchView> getCertificateMatches(int certificateId) {
+        Optional<Certificate> found = certificateRepository.findById(certificateId);
+        if (found.isEmpty()) {
+            return List.of();
+        }
+        Certificate reviewed = found.get();
+        return certificateRepository.findMatchesExcludingOwner(reviewed.getOwnerId(), reviewed.getId(),
+                        reviewed.getFileHash(), reviewed.getCertificateNumber(), reviewed.getVerificationCode(),
+                        MAX_CERTIFICATE_MATCHES).stream()
+                .map(match -> toMatch(reviewed, match))
+                .toList();
+    }
+
+    private CertificateMatchView toMatch(Certificate reviewed, Certificate match) {
+        List<String> matchedBy = new ArrayList<>();
+        if (Objects.equals(reviewed.getFileHash(), match.getFileHash())) {
+            matchedBy.add(CertificateMatchView.DUPLICATE_FILE);
+        }
+        if (reviewed.getCertificateNumber() != null
+                && reviewed.getCertificateNumber().equals(match.getCertificateNumber())) {
+            matchedBy.add(CertificateMatchView.DUPLICATE_CERTIFICATE_NUMBER);
+        }
+        if (reviewed.getVerificationCode() != null
+                && reviewed.getVerificationCode().equals(match.getVerificationCode())) {
+            matchedBy.add(CertificateMatchView.DUPLICATE_VERIFICATION_CODE);
+        }
+        return new CertificateMatchView(match.getId(), matchedBy, match.getHolderName(), match.getInstitutionName(),
+                match.getCourseName(), match.getIssueDate(), match.getCertificateNumber(),
+                match.getVerificationCode(), match.getStatus().value(), match.getCreatedAt(), fileUrlOf(match));
+    }
+
+    /**
+     * Mismatch when the certificate was flagged for its holder or the names differ now; NotComparable when the OCR
+     * read no holder or the account has no registered name; otherwise Match. The registered name is never exposed.
+     */
+    private HolderNameComparison holderNameComparison(Certificate certificate) {
+        if (certificate.hasHolderNameMismatch()) {
+            return HolderNameComparison.MISMATCH;
+        }
+        String holder = certificate.getHolderName();
+        if (holder == null || !holderNameMatcher.isComparable(holder)) {
+            return HolderNameComparison.NOT_COMPARABLE;
+        }
+        Optional<String> registered = iamContextFacade.getRegisteredFullName(certificate.getOwnerId())
+                .filter(holderNameMatcher::isComparable);
+        if (registered.isEmpty()) {
+            return HolderNameComparison.NOT_COMPARABLE;
+        }
+        return holderNameMatcher.matches(holder, registered.get())
+                ? HolderNameComparison.MATCH
+                : HolderNameComparison.MISMATCH;
     }
 
     @Override

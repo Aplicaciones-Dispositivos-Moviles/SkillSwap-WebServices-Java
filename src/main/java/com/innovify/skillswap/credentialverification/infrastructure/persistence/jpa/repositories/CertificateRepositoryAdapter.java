@@ -5,6 +5,7 @@ import com.innovify.skillswap.credentialverification.domain.repositories.Certifi
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
 /** Implements the domain {@link CertificateRepository} port on top of Spring Data JPA. */
@@ -50,6 +51,16 @@ public class CertificateRepositoryAdapter implements CertificateRepository {
     @Override
     public boolean existsByFileHashExcludingOwner(int ownerId, String fileHash) {
         return jpaRepository.existsByOwnerIdNotAndFileHash(ownerId, fileHash);
+    }
+
+    @Override
+    public List<Certificate> findMatchesExcludingOwner(int ownerId, int certificateId, String fileHash,
+                                                       String certificateNumber, String verificationCode, int limit) {
+        if (limit < 1) {
+            return List.of();
+        }
+        return jpaRepository.findMatches(ownerId, certificateId, fileHash, certificateNumber, verificationCode,
+                PageRequest.of(0, limit));
     }
 
     @Override

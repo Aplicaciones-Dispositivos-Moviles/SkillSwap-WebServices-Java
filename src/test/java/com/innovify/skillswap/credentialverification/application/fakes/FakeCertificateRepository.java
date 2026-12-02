@@ -83,6 +83,20 @@ public class FakeCertificateRepository implements CertificateRepository {
     }
 
     @Override
+    public List<Certificate> findMatchesExcludingOwner(int ownerId, int certificateId, String fileHash,
+                                                       String certificateNumber, String verificationCode, int limit) {
+        return certificates.stream()
+                .filter(c -> c.getOwnerId() != ownerId && c.getId() != certificateId)
+                .filter(c -> Objects.equals(c.getFileHash(), fileHash)
+                        || (certificateNumber != null && certificateNumber.equals(c.getCertificateNumber()))
+                        || (verificationCode != null && verificationCode.equals(c.getVerificationCode())))
+                .sorted(Comparator.comparing(Certificate::getCreatedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(Certificate::getId))
+                .limit(Math.max(limit, 0))
+                .toList();
+    }
+
+    @Override
     public List<Certificate> findCreatedBetween(Instant from, Instant to) {
         return certificates.stream()
                 .filter(c -> !c.getCreatedAt().isBefore(from) && c.getCreatedAt().isBefore(to))

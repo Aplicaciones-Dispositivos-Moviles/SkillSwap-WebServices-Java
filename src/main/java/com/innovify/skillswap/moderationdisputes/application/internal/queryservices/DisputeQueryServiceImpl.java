@@ -1,5 +1,6 @@
 package com.innovify.skillswap.moderationdisputes.application.internal.queryservices;
 
+import com.innovify.skillswap.credentialverification.application.acl.CertificateMatchView;
 import com.innovify.skillswap.credentialverification.application.acl.CertificateReviewView;
 import com.innovify.skillswap.credentialverification.application.acl.CredentialContextFacade;
 import com.innovify.skillswap.moderationdisputes.application.queryservices.DisputeQueryService;
@@ -37,5 +38,13 @@ public class DisputeQueryServiceImpl implements DisputeQueryService {
             return Optional.empty();
         }
         return credentialFacade.getCertificateForReview(dispute.getSourceReferenceId());
+    }
+
+    @Override
+    public List<CertificateMatchView> getCertificateMatches(Dispute dispute) {
+        if (dispute.getSourceType() != DisputeSourceType.CERTIFICATE_REVIEW) {
+            return List.of();
+        }
+        return credentialFacade.getCertificateMatches(dispute.getSourceReferenceId());
     }
 }

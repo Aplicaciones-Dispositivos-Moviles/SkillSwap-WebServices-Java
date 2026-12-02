@@ -173,4 +173,24 @@ class CertificatePersistenceTest extends PostgresIntegrationTest {
         assertThat(loaded.getStatus()).isEqualTo(VerificationStatus.REJECTED);
         assertThat(loaded.getResolutionNotes()).isEqualTo("Same file as another student.");
     }
+
+    @Test
+    void findMatchesExcludingOwner_findsTheOtherOwnersByFileNumberOrCode_oldestFirstAndLimited() {
+        Certificate reviewed = repository.save(assessed(1, "hash-same", "N-1", "C-1", 60));
+        repository.save(assessed(1, "hash-same-owner", "N-1", "C-1", 0));       // same owner: never a match
+        Certificate byFile = repository.save(assessed(2, "hash-same", null, null, 0));
+        Certificate byNumber = repository.save(assessed(3, "hash-3", "N-1", null, 0));
+        Certificate byCode = repository.save(assessed(4, "hash-4", null, "C-1", 0));
+        repository.save(assessed(5, "hash-5", "N-9", "C-9", 0));                  // nothing in common
+
+        List<Certificate> matches = repository.findMatchesExcludingOwner(1, reviewed.getId(), "hash-same", "N-1",
+                "C-1", 5);
+        List<Certificate> limited = repository.findMatchesExcludingOwner(1, reviewed.getId(), "hash-same", "N-1",
+                "C-1", 2);
+
+        assertThat(matches).extracting(Certificate::getId)
+                .containsExactly(byFile.getId(), byNumber.getId(), byCode.getId());
+        assertThat(limited).extracting(Certificate::getId).containsExactly(byFile.getId(), byNumber.getId());
+        assertThat(repository.findMatchesExcludingOwner(1, reviewed.getId(), "hash-none", null, null, 5)).isEmpty();
+    }
 }

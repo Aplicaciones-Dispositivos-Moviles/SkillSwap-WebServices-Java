@@ -2,13 +2,13 @@ package com.innovify.skillswap.moderationdisputes.domain.model.valueobjects;
 
 import java.util.Optional;
 
-/** Where an escalation to a Verificador senior comes from. Only CERTIFICATE_REVIEW is opened today. */
+/** Where an escalation to a Verificador senior comes from. CERTIFICATE_REVIEW and USER_REPORT are opened today. */
 public enum DisputeSourceType {
     /** A certificate registered as suspicious by Credential Verification (opened by the system). */
     CERTIFICATE_REVIEW("CertificateReview"),
     /** A student appeals the decision of a verifier (reserved: appeals are still handled by the case itself). */
     VERIFIER_DECISION_APPEAL("VerifierDecisionAppeal"),
-    /** A user reports the behavior of another (reserved). */
+    /** A student reports the decision of the verifier who resolved their case (R3). */
     USER_REPORT("UserReport");
 
     private final String value;

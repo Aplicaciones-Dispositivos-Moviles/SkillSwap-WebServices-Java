@@ -2,20 +2,22 @@ package com.innovify.skillswap.reputation.application.eventhandlers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.AssessmentAttemptPassed;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.MiniProjectApprovedByAi;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseDeadlineMissed;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseResolved;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
+import com.innovify.skillswap.moderationdisputes.domain.model.events.VerifierSanctioned;
 import com.innovify.skillswap.reputation.application.commandservices.ReputationCommandService;
 import com.innovify.skillswap.reputation.domain.model.ReputationError;
 import com.innovify.skillswap.reputation.domain.model.aggregates.StudentEmployabilityScore;
 import com.innovify.skillswap.reputation.domain.model.aggregates.VerifierReliability;
+import com.innovify.skillswap.reputation.domain.model.commands.ApplySanctionCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordAutomaticApprovalCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordCaseResolutionCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordMissedDeadlineCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordOverturnCommand;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.events.AssessmentAttemptPassed;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseDeadlineMissed;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseResolved;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
 import com.innovify.skillswap.shared.application.Result;
 import java.util.ArrayList;
 import java.util.List;
@@ -115,6 +117,15 @@ class ReputationEventHandlersTest {
         assertThat(service.approvals).hasSize(1);
     }
 
+    @Test
+    void verifierSanctioned_appliesOneSanctionToTheVerifier() {
+        RecordingReputationCommandService service = new RecordingReputationCommandService();
+
+        new ApplySanctionEventHandler(service).handle(new VerifierSanctioned(4, 9));
+
+        assertThat(service.sanctions).containsExactly(new ApplySanctionCommand(9));
+    }
+
     private static final class RecordingReputationCommandService implements ReputationCommandService {
 
         final List<RecordMissedDeadlineCommand> missedDeadlines = new ArrayList<>();
@@ -122,7 +133,15 @@ class ReputationEventHandlersTest {
         final List<RecordCaseResolutionCommand> resolutions = new ArrayList<>();
         final List<RecordOverturnCommand> overturns = new ArrayList<>();
         final List<RecordAutomaticApprovalCommand> approvals = new ArrayList<>();
+        final List<ApplySanctionCommand> sanctions = new ArrayList<>();
         boolean fail;
+
+        @Override
+        public Result<VerifierReliability> handle(ApplySanctionCommand command) {
+            sanctions.add(command);
+            return fail ? Result.failure(ReputationError.DATABASE_ERROR, "failure")
+                    : Result.success(new VerifierReliability(command.verifierUserId()));
+        }
 
         @Override
         public Result<VerifierReliability> handle(RecordCaseResolutionCommand command) {

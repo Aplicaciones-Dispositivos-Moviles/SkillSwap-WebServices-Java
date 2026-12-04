@@ -34,8 +34,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Disputes: the suspicious certificates escalated to a Verificador senior (US13, US14). There is no global listing:
- * a reviewer only sees and resolves the disputes assigned to them, which never include their own certificates.
+ * Disputes: the suspicious certificates escalated to a Verificador senior (US13, US14) and the reports of students
+ * against the decision of a verifier (R3). There is no global listing: a reviewer only sees and resolves the disputes
+ * assigned to them, which never include their own certificates or decisions.
  * Every endpoint needs a valid token.
  */
 @RestController
@@ -112,7 +113,8 @@ public class DisputesController {
 
     /**
      * The reviewer resolves the dispute with the outcome and the required observations. For a certificate review,
-     * Upheld verifies the certificate and Overturned rejects it. 200; 400 (outcome or observations), 403 (not the
+     * Upheld verifies the certificate and Overturned rejects it; for a report, Sanctioned applies one sanction to the
+     * reported verifier and Dismissed closes it. 200; 400 (outcome or observations), 403 (not the
      * reviewer), 404 or 409 (already resolved, or the certificate is no longer suspicious).
      */
     @PatchMapping("/{id:\\d+}/resolve")

@@ -40,7 +40,7 @@ class DisputeTest {
                 .isInstanceOf(DomainException.class);
         assertThatThrownBy(() -> new Dispute(DisputeSourceType.CERTIFICATE_REVIEW, 1, null, 2, " "))
                 .isInstanceOf(DomainException.class);
-        assertThatThrownBy(() -> new Dispute(DisputeSourceType.CERTIFICATE_REVIEW, 1, null, 2, "x".repeat(501)))
+        assertThatThrownBy(() -> new Dispute(DisputeSourceType.CERTIFICATE_REVIEW, 1, null, 2, "x".repeat(1001)))
                 .isInstanceOf(DomainException.class);
     }
 

@@ -133,4 +133,22 @@ public final class FakeModerationFacades {
             return outcome;
         }
     }
+
+    /** The verification cases of Assessment &amp; Peer Review that students can report. */
+    public static class Cases implements com.innovify.skillswap.assessmentpeerreview.application.acl.VerificationCaseContextFacade {
+
+        private final java.util.Map<Integer, com.innovify.skillswap.assessmentpeerreview.application.acl.ReportableCaseView>
+                cases = new java.util.HashMap<>();
+
+        public Cases add(com.innovify.skillswap.assessmentpeerreview.application.acl.ReportableCaseView view) {
+            cases.put(view.caseId(), view);
+            return this;
+        }
+
+        @Override
+        public Optional<com.innovify.skillswap.assessmentpeerreview.application.acl.ReportableCaseView>
+                getReportableCase(int caseId) {
+            return Optional.ofNullable(cases.get(caseId));
+        }
+    }
 }

@@ -24,6 +24,7 @@ import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.Ree
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.VerificationCaseDetailResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.VerificationCaseResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.VerifierProfileResource;
+import java.time.Instant;
 
 /** Builds the resources of the Assessment and Peer Review API from the aggregates. */
 public final class AssessmentPeerReviewResourceAssemblers {
@@ -166,7 +167,8 @@ public final class AssessmentPeerReviewResourceAssemblers {
     public static FinalDemonstrationResource toResource(FinalDemonstration demonstration) {
         return new FinalDemonstrationResource(demonstration.getId(), demonstration.getStudentId(),
                 demonstration.getLearningPathId(), demonstration.getSkillTag(), demonstration.getVerifierUserId(),
-                demonstration.getModality().value(), demonstration.getScheduledAt(), demonstration.getStatus().value(),
+                demonstration.getModality().value(), demonstration.getStartedAt(), demonstration.getDueAt(),
+                demonstration.getInstructions(), demonstration.statusAt(Instant.now()).value(),
                 demonstration.getCreatedAt(), demonstration.getUpdatedAt(), demonstration.hasVideo(),
                 demonstration.getVideoContentType(), demonstration.getVideoSubmittedAt(), demonstration.getScore(),
                 demonstration.getFeedback(), demonstration.getReviewedAt());

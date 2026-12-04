@@ -13,10 +13,10 @@ import com.innovify.skillswap.assessmentpeerreview.domain.model.AssessmentPeerRe
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.FinalDemonstration;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.CancelFinalDemonstrationCommand;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.RescheduleFinalDemonstrationCommand;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ScheduleFinalDemonstrationCommand;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ExpireFinalDemonstrationCommand;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.StartFinalDemonstrationCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.FinalDemonstrationCancelled;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.events.FinalDemonstrationScheduled;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.FinalDemonstrationStarted;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationModality;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationStatus;
 import com.innovify.skillswap.assessmentpeerreview.domain.services.DefaultVerifierMatcher;
@@ -74,9 +74,15 @@ class FinalDemonstrationCommandServiceImplTest {
         return Instant.now().plus(Duration.ofDays(days));
     }
 
-    private Result<FinalDemonstration> schedule() {
-        return service.handle(new ScheduleFinalDemonstrationCommand(STUDENT, PATH,
-                DemonstrationModality.ADVANCED_PROJECT, inDays(3)));
+    private Result<FinalDemonstration> start() {
+        return service.handle(new StartFinalDemonstrationCommand(STUDENT, PATH,
+                DemonstrationModality.ADVANCED_PROJECT));
+    }
+
+    /** A demonstration of the path whose deadline already passed without a video, still stored as Scheduled. */
+    private FinalDemonstration overdue() {
+        return demonstrations.save(new FinalDemonstration(STUDENT, PATH, "java", VERIFIER,
+                DemonstrationModality.SUPERVISED_EXAM, Instant.now().minus(Duration.ofHours(25)), "Solve it."));
     }
 
     private void assertFailure(Result<?> result, AssessmentPeerReviewError expected) {
@@ -85,11 +91,13 @@ class FinalDemonstrationCommandServiceImplTest {
         assertThat(result.message()).isNotBlank().isNotEqualTo(expected.name());
     }
 
-    // ---------- Schedule (US28) ----------
+    // ---------- Start (US28, R5) ----------
 
     @Test
-    void schedule_ofACompletedPath_assignsAnEnabledVerifierAndPublishesTheEvent() {
-        Result<FinalDemonstration> result = schedule();
+    void start_ofACompletedPath_assignsAnEnabledVerifierStartsNowAndPublishesTheEvent() {
+        Instant before = Instant.now().minusMillis(1);
+
+        Result<FinalDemonstration> result = start();
 
         assertThat(result.isSuccess()).isTrue();
         FinalDemonstration demonstration = result.value();
@@ -100,17 +108,43 @@ class FinalDemonstrationCommandServiceImplTest {
         assertThat(demonstration.getSkillTag()).isEqualTo("java");
         assertThat(demonstration.getModality()).isEqualTo(DemonstrationModality.ADVANCED_PROJECT);
         assertThat(demonstration.getStatus()).isEqualTo(DemonstrationStatus.SCHEDULED);
-        assertThat(events.published()).containsExactly(new FinalDemonstrationScheduled(demonstration.getId(),
-                STUDENT, VERIFIER, "java", demonstration.getScheduledAt()));
+        assertThat(demonstration.getStartedAt()).isAfter(before).isBeforeOrEqualTo(Instant.now());
+        assertThat(demonstration.getDueAt()).isEqualTo(demonstration.getStartedAt().plus(Duration.ofDays(3)));
+        assertThat(events.published()).containsExactly(new FinalDemonstrationStarted(demonstration.getId(),
+                STUDENT, VERIFIER, "java", demonstration.getStartedAt(), demonstration.getDueAt()));
         assertThat(transactions.get()).isEqualTo(1);
     }
 
     @Test
-    void schedule_ofAPathThatIsNotCompleted_isRejected() {
+    void start_writesTheFixedInstructionsOfTheModalityWithTheSkillsOfThePath() {
+        learningPath.addPath(7, STUDENT, true, "rest-apis", "sql");
+        profiles.save(new VerifierProfile(10, "sql"));
+
+        FinalDemonstration project = start().value();
+        FinalDemonstration exam = service.handle(new StartFinalDemonstrationCommand(STUDENT, 7,
+                DemonstrationModality.SUPERVISED_EXAM)).value();
+
+        assertThat(project.getInstructions()).contains("java, sql").contains("3 days").contains("70");
+        assertThat(exam.getInstructions()).contains("rest apis, sql").contains("24 hours").contains("70");
+        assertThat(exam.getDueAt()).isEqualTo(exam.getStartedAt().plus(Duration.ofHours(24)));
+    }
+
+    @Test
+    void start_writesTheInstructionsInTheLanguageOfTheRequest() {
+        LocaleContextHolder.setLocale(Locale.forLanguageTag("es-419"));
+
+        FinalDemonstration demonstration = start().value();
+
+        assertThat(demonstration.getInstructions()).startsWith("Construye").contains("java, sql")
+                .contains("3 días");
+    }
+
+    @Test
+    void start_ofAPathThatIsNotCompleted_isRejected() {
         learningPath.addPath(6, STUDENT, false, "java");
 
-        Result<FinalDemonstration> result = service.handle(new ScheduleFinalDemonstrationCommand(STUDENT, 6,
-                DemonstrationModality.SUPERVISED_EXAM, inDays(3)));
+        Result<FinalDemonstration> result = service.handle(new StartFinalDemonstrationCommand(STUDENT, 6,
+                DemonstrationModality.SUPERVISED_EXAM));
 
         assertFailure(result, AssessmentPeerReviewError.PATH_NOT_COMPLETED);
         assertThat(demonstrations.demonstrations()).isEmpty();
@@ -118,68 +152,80 @@ class FinalDemonstrationCommandServiceImplTest {
     }
 
     @Test
-    void schedule_ofAnUnknownPath_isRejected() {
-        assertFailure(service.handle(new ScheduleFinalDemonstrationCommand(STUDENT, 99,
-                DemonstrationModality.SUPERVISED_EXAM, inDays(3))), AssessmentPeerReviewError.LEARNING_PATH_NOT_FOUND);
+    void start_ofAnUnknownPath_isRejected() {
+        assertFailure(service.handle(new StartFinalDemonstrationCommand(STUDENT, 99,
+                DemonstrationModality.SUPERVISED_EXAM)), AssessmentPeerReviewError.LEARNING_PATH_NOT_FOUND);
     }
 
     @Test
-    void schedule_ofAnotherStudentsPath_isRejected() {
-        assertFailure(service.handle(new ScheduleFinalDemonstrationCommand(2, PATH,
-                DemonstrationModality.SUPERVISED_EXAM, inDays(3))), AssessmentPeerReviewError.NOT_PATH_OWNER);
+    void start_ofAnotherStudentsPath_isRejected() {
+        assertFailure(service.handle(new StartFinalDemonstrationCommand(2, PATH,
+                DemonstrationModality.SUPERVISED_EXAM)), AssessmentPeerReviewError.NOT_PATH_OWNER);
     }
 
     @Test
-    void schedule_withoutModalityOrMoment_isRejected() {
-        assertFailure(service.handle(new ScheduleFinalDemonstrationCommand(STUDENT, PATH, null, inDays(3))),
+    void start_withoutModality_isRejected() {
+        assertFailure(service.handle(new StartFinalDemonstrationCommand(STUDENT, PATH, null)),
                 AssessmentPeerReviewError.INVALID_MODALITY);
-        assertFailure(service.handle(new ScheduleFinalDemonstrationCommand(STUDENT, PATH,
-                DemonstrationModality.SUPERVISED_EXAM, null)), AssessmentPeerReviewError.INVALID_SCHEDULE);
-    }
-
-    @Test
-    void schedule_lessThan24HoursAhead_isRejected() {
-        Result<FinalDemonstration> result = service.handle(new ScheduleFinalDemonstrationCommand(STUDENT, PATH,
-                DemonstrationModality.SUPERVISED_EXAM, Instant.now().plus(Duration.ofHours(2))));
-
-        assertFailure(result, AssessmentPeerReviewError.SCHEDULE_TOO_SOON);
         assertThat(demonstrations.demonstrations()).isEmpty();
     }
 
     @Test
-    void schedule_withoutAnAvailableVerifier_isRejectedAndSavesNothing() {
+    void start_withoutAnAvailableVerifier_isRejectedAndSavesNothing() {
         profiles.profiles().get(0).setAvailability(false);
 
-        assertFailure(schedule(), AssessmentPeerReviewError.NO_VERIFIER_AVAILABLE);
+        assertFailure(start(), AssessmentPeerReviewError.NO_VERIFIER_AVAILABLE);
         assertThat(demonstrations.demonstrations()).isEmpty();
         assertThat(events.published()).isEmpty();
     }
 
     @Test
-    void schedule_whenThePathAlreadyHasOne_isRejected() {
-        schedule();
+    void start_whenThePathAlreadyHasOne_isRejected() {
+        start();
 
-        assertFailure(schedule(), AssessmentPeerReviewError.DEMONSTRATION_ALREADY_ACTIVE);
+        assertFailure(start(), AssessmentPeerReviewError.DEMONSTRATION_ALREADY_ACTIVE);
         assertThat(demonstrations.demonstrations()).hasSize(1);
     }
 
     @Test
-    void schedule_afterACancellation_isAllowed() {
-        FinalDemonstration first = schedule().value();
+    void start_afterACancellation_isAllowed() {
+        FinalDemonstration first = start().value();
         service.handle(new CancelFinalDemonstrationCommand(first.getId(), STUDENT));
 
-        assertThat(schedule().isSuccess()).isTrue();
+        assertThat(start().isSuccess()).isTrue();
         assertThat(demonstrations.demonstrations()).hasSize(2);
     }
 
     @Test
-    void schedule_whenTwoRequestsRace_theLoserHearsItIsAlreadyActive() {
+    void start_whenThePreviousOneIsOverdue_expiresItAndStartsANewOne() {
+        FinalDemonstration previous = overdue();
+
+        Result<FinalDemonstration> result = start();
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(previous.getStatus()).isEqualTo(DemonstrationStatus.EXPIRED);
+        assertThat(demonstrations.lockedDemonstrations()).containsExactly(previous.getId());
+        assertThat(demonstrations.demonstrations()).hasSize(2);
+        assertThat(result.value().getStatus()).isEqualTo(DemonstrationStatus.SCHEDULED);
+    }
+
+    @Test
+    void start_afterAnExpiredOne_isAllowed() {
+        FinalDemonstration previous = overdue();
+        service.handle(new ExpireFinalDemonstrationCommand(previous.getId()));
+
+        assertThat(start().isSuccess()).isTrue();
+        assertThat(demonstrations.demonstrations()).hasSize(2);
+    }
+
+    @Test
+    void start_whenTwoRequestsRace_theLoserHearsItIsAlreadyActive() {
         // The other request saves its demonstration after the check of this one, so the unique index rejects the save.
         FakeFinalDemonstrationRepository racing = new FakeFinalDemonstrationRepository() {
             @Override
             public FinalDemonstration save(FinalDemonstration demonstration) {
                 super.save(new FinalDemonstration(STUDENT, PATH, "java", VERIFIER,
-                        DemonstrationModality.SUPERVISED_EXAM, inDays(5)));
+                        DemonstrationModality.SUPERVISED_EXAM, Instant.now(), "Solve it."));
                 throw new DataIntegrityViolationException("uq_final_demonstrations_active_path");
             }
         };
@@ -188,83 +234,62 @@ class FinalDemonstrationCommandServiceImplTest {
                 new DefaultVerifierMatcher()), events, TransactionOperations.withoutTransaction(),
                 TestMessages.source());
 
-        Result<FinalDemonstration> result = racingService.handle(new ScheduleFinalDemonstrationCommand(STUDENT, PATH,
-                DemonstrationModality.ADVANCED_PROJECT, inDays(3)));
+        Result<FinalDemonstration> result = racingService.handle(new StartFinalDemonstrationCommand(STUDENT, PATH,
+                DemonstrationModality.ADVANCED_PROJECT));
 
         assertFailure(result, AssessmentPeerReviewError.DEMONSTRATION_ALREADY_ACTIVE);
         assertThat(events.published()).isEmpty();
     }
 
     @Test
-    void schedule_whenTheDatabaseFails_returnsADatabaseError() {
+    void start_whenTheDatabaseFails_returnsADatabaseError() {
         demonstrations.failOnSave(new org.springframework.dao.DataAccessResourceFailureException("down"));
 
-        assertFailure(schedule(), AssessmentPeerReviewError.DATABASE_ERROR);
+        assertFailure(start(), AssessmentPeerReviewError.DATABASE_ERROR);
         assertThat(events.published()).isEmpty();
     }
 
     @Test
-    void schedule_picksTheVerifierWithTheFewestActiveDemonstrations() {
+    void start_picksTheVerifierWithTheFewestActiveDemonstrations() {
         profiles.save(new VerifierProfile(10, "sql"));
         demonstrations.save(new FinalDemonstration(2, 20, "java", VERIFIER, DemonstrationModality.SUPERVISED_EXAM,
-                inDays(4)));
+                Instant.now(), "Solve it."));
 
-        FinalDemonstration chosen = schedule().value();
+        FinalDemonstration chosen = start().value();
 
         assertThat(chosen.getVerifierUserId()).isEqualTo(10);
         assertThat(chosen.getSkillTag()).isEqualTo("sql");
     }
 
-    // ---------- Reschedule ----------
+    // ---------- Expire (R5) ----------
 
     @Test
-    void reschedule_movesTheDemonstrationOfTheStudent() {
-        FinalDemonstration demonstration = schedule().value();
-        Instant later = inDays(6);
+    void expire_ofAnOverdueDemonstration_marksItExpired() {
+        FinalDemonstration demonstration = overdue();
 
-        Result<FinalDemonstration> result = service.handle(
-                new RescheduleFinalDemonstrationCommand(demonstration.getId(), STUDENT, later));
+        Result<FinalDemonstration> result = service.handle(new ExpireFinalDemonstrationCommand(demonstration.getId()));
 
         assertThat(result.isSuccess()).isTrue();
-        assertThat(result.value().getScheduledAt()).isEqualTo(later.truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+        assertThat(result.value().getStatus()).isEqualTo(DemonstrationStatus.EXPIRED);
         assertThat(demonstrations.lockedDemonstrations()).containsExactly(demonstration.getId());
     }
 
     @Test
-    void reschedule_withAMomentTooSoonOrMissing_isRejected() {
-        FinalDemonstration demonstration = schedule().value();
+    void expire_ofADemonstrationStillOnTime_isRejectedAndChangesNothing() {
+        FinalDemonstration demonstration = start().value();
 
-        assertFailure(service.handle(new RescheduleFinalDemonstrationCommand(demonstration.getId(), STUDENT,
-                Instant.now().plus(Duration.ofHours(1)))), AssessmentPeerReviewError.SCHEDULE_TOO_SOON);
-        assertFailure(service.handle(new RescheduleFinalDemonstrationCommand(demonstration.getId(), STUDENT, null)),
-                AssessmentPeerReviewError.INVALID_SCHEDULE);
-    }
-
-    @Test
-    void reschedule_ofAnotherStudentsDemonstration_isRejected() {
-        FinalDemonstration demonstration = schedule().value();
-
-        assertFailure(service.handle(new RescheduleFinalDemonstrationCommand(demonstration.getId(), 2, inDays(6))),
-                AssessmentPeerReviewError.NOT_DEMONSTRATION_OWNER);
-    }
-
-    @Test
-    void reschedule_ofAnUnknownOrCancelledDemonstration_isRejected() {
-        assertFailure(service.handle(new RescheduleFinalDemonstrationCommand(99, STUDENT, inDays(6))),
+        assertFailure(service.handle(new ExpireFinalDemonstrationCommand(demonstration.getId())),
+                AssessmentPeerReviewError.DEMONSTRATION_NOT_SCHEDULED);
+        assertThat(demonstration.getStatus()).isEqualTo(DemonstrationStatus.SCHEDULED);
+        assertFailure(service.handle(new ExpireFinalDemonstrationCommand(99)),
                 AssessmentPeerReviewError.DEMONSTRATION_NOT_FOUND);
-
-        FinalDemonstration demonstration = schedule().value();
-        service.handle(new CancelFinalDemonstrationCommand(demonstration.getId(), STUDENT));
-
-        assertFailure(service.handle(new RescheduleFinalDemonstrationCommand(demonstration.getId(), STUDENT,
-                inDays(6))), AssessmentPeerReviewError.DEMONSTRATION_NOT_SCHEDULED);
     }
 
     // ---------- Cancel ----------
 
     @Test
     void cancel_cancelsTheDemonstrationAndPublishesTheEvent() {
-        FinalDemonstration demonstration = schedule().value();
+        FinalDemonstration demonstration = start().value();
         events.published().clear();
 
         Result<FinalDemonstration> result = service.handle(
@@ -278,7 +303,7 @@ class FinalDemonstrationCommandServiceImplTest {
 
     @Test
     void cancel_twice_orOfAnotherStudent_isRejected() {
-        FinalDemonstration demonstration = schedule().value();
+        FinalDemonstration demonstration = start().value();
 
         assertFailure(service.handle(new CancelFinalDemonstrationCommand(demonstration.getId(), 2)),
                 AssessmentPeerReviewError.NOT_DEMONSTRATION_OWNER);
@@ -288,6 +313,16 @@ class FinalDemonstrationCommandServiceImplTest {
 
         assertFailure(service.handle(new CancelFinalDemonstrationCommand(demonstration.getId(), STUDENT)),
                 AssessmentPeerReviewError.DEMONSTRATION_NOT_SCHEDULED);
+        assertThat(events.published()).isEmpty();
+    }
+
+    @Test
+    void cancel_afterTheDeadline_expiresItInstead() {
+        FinalDemonstration demonstration = overdue();
+
+        assertFailure(service.handle(new CancelFinalDemonstrationCommand(demonstration.getId(), STUDENT)),
+                AssessmentPeerReviewError.DEMONSTRATION_DEADLINE_PASSED);
+        assertThat(demonstration.getStatus()).isEqualTo(DemonstrationStatus.EXPIRED);
         assertThat(events.published()).isEmpty();
     }
 

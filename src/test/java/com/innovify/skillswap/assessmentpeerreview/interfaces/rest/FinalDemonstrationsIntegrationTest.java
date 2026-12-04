@@ -7,7 +7,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.innovify.skillswap.assessmentpeerreview.application.commandservices.FinalDemonstrationCommandService;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
+import com.innovify.skillswap.assessmentpeerreview.domain.repositories.FinalDemonstrationRepository;
+import com.innovify.skillswap.assessmentpeerreview.infrastructure.scheduling.FinalDemonstrationExpiryScheduler;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.VerifierProfileRepository;
 import com.innovify.skillswap.credentialverification.application.fakes.FakeFileStorageService;
 import com.innovify.skillswap.credentialverification.application.internal.outboundservices.FileStorageService;
@@ -37,8 +40,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * US28 end to end: the student schedules the final demonstration of a completed path, changes or cancels it, and the
- * verifier sees it. Real security, services and PostgreSQL.
+ * US28 end to end: the student starts the final demonstration of a completed path, uploads the video before its
+ * deadline or cancels it, and the verifier sees and reviews it. Real security, services and PostgreSQL.
  */
 class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
 
@@ -67,12 +70,19 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     @Autowired
     private FileStorageService fileStorage;
 
+    @Autowired
+    private FinalDemonstrationRepository demonstrationRepository;
+
+    @Autowired
+    private FinalDemonstrationCommandService demonstrationCommands;
+
     private MockMvc mockMvc;
     private String anaToken;
     private String bobToken;
     private String carlaToken;
     private User ana;
     private User bob;
+    private int carlaId;
     private int pathId;
 
     @BeforeEach
@@ -87,6 +97,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
         anaToken = tokenGenerator.generateToken(ana);
         bobToken = tokenGenerator.generateToken(bob);
         carlaToken = tokenGenerator.generateToken(carla);
+        carlaId = carla.getId();
 
         MvcResult path = call(post("/api/v1/learning-paths"), anaToken, "{\"goal\":\"" + GOAL + "\"}");
         assertThat(status(path)).as(body(path)).isEqualTo(201);
@@ -121,10 +132,6 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
         return read(result, "$.title");
     }
 
-    private static String inDays(int days) {
-        return Instant.now().plus(Duration.ofDays(days)).toString();
-    }
-
     /** Completes every node of the path, in as many passes as the prerequisites need. */
     private void completePath() {
         for (int pass = 0; pass < 20; pass++) {
@@ -141,32 +148,38 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
         profiles.save(new VerifierProfile(bob.getId(), SKILL));
     }
 
-    private MvcResult schedule(String token, int learningPathId, String modality, String scheduledAt) throws Exception {
+    private MvcResult start(String token, int learningPathId, String modality) throws Exception {
         String json = "{\"learningPathId\":" + learningPathId + ",\"modality\":"
-                + (modality == null ? "null" : "\"" + modality + "\"") + ",\"scheduledAt\":"
-                + (scheduledAt == null ? "null" : "\"" + scheduledAt + "\"") + "}";
+                + (modality == null ? "null" : "\"" + modality + "\"") + "}";
         return call(post(DEMONSTRATIONS), token, json);
     }
 
-    private int scheduleOk() throws Exception {
-        MvcResult result = schedule(anaToken, pathId, "AdvancedProject", inDays(3));
+    private int startOk() throws Exception {
+        MvcResult result = start(anaToken, pathId, "AdvancedProject");
         assertThat(status(result)).as(body(result)).isEqualTo(201);
         return read(result, "$.id");
     }
 
-    // ---------- Schedule ----------
+    /** Moves the deadline of the demonstration to a minute ago, as if the time to upload the video had run out. */
+    private void letTheDeadlinePass(int id) throws Exception {
+        execute("UPDATE final_demonstrations SET started_at = now() - interval '4 days', "
+                + "due_at = now() - interval '1 minute' WHERE id = " + id);
+    }
+
+    // ---------- Start ----------
 
     @Test
-    void schedule_withoutToken_isUnauthorized() throws Exception {
-        assertThat(status(schedule(null, pathId, "AdvancedProject", inDays(3)))).isEqualTo(401);
+    void start_withoutToken_isUnauthorized() throws Exception {
+        assertThat(status(start(null, pathId, "AdvancedProject"))).isEqualTo(401);
     }
 
     @Test
-    void schedule_ofACompletedPath_assignsTheVerifier() throws Exception {
+    void start_ofACompletedPath_assignsTheVerifierAndGivesTheDeadlineAndInstructions() throws Exception {
         completePath();
         enableBobAsVerifier();
+        Instant before = Instant.now().minusSeconds(1);
 
-        MvcResult result = schedule(anaToken, pathId, "SupervisedExam", inDays(3));
+        MvcResult result = start(anaToken, pathId, "SupervisedExam");
 
         assertThat(status(result)).as(body(result)).isEqualTo(201);
         assertThat(result.getResponse().getHeader("Location")).startsWith(DEMONSTRATIONS + "/");
@@ -176,63 +189,84 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
         assertThat((String) read(result, "$.skillTag")).isEqualTo(SKILL);
         assertThat((String) read(result, "$.modality")).isEqualTo("SupervisedExam");
         assertThat((String) read(result, "$.status")).isEqualTo("Scheduled");
+        Instant startedAt = Instant.parse(read(result, "$.startedAt"));
+        assertThat(startedAt).isAfter(before).isBeforeOrEqualTo(Instant.now());
+        assertThat(Instant.parse(read(result, "$.dueAt"))).isEqualTo(startedAt.plus(Duration.ofHours(24)));
+        assertThat((String) read(result, "$.instructions")).contains("networking basics").contains("24 hours");
+        assertThat(body(result)).doesNotContain("scheduledAt");
     }
 
     @Test
-    void schedule_ofAPathWithPendingNodes_isConflict() throws Exception {
+    void start_anAdvancedProject_givesThreeDaysAndIsStoredWithItsDeadline() throws Exception {
+        completePath();
         enableBobAsVerifier();
 
-        MvcResult result = schedule(anaToken, pathId, "AdvancedProject", inDays(3));
+        MvcResult result = start(anaToken, pathId, "AdvancedProject");
+
+        assertThat(status(result)).as(body(result)).isEqualTo(201);
+        Instant startedAt = Instant.parse(read(result, "$.startedAt"));
+        Instant dueAt = Instant.parse(read(result, "$.dueAt"));
+        assertThat(dueAt).isEqualTo(startedAt.plus(Duration.ofDays(3)));
+        int id = read(result, "$.id");
+        assertThat(queryString("SELECT due_at = started_at + interval '3 days' FROM final_demonstrations "
+                + "WHERE id = " + id)).isEqualTo("t");
+        assertThat(queryString("SELECT scheduled_at FROM final_demonstrations WHERE id = " + id)).isNull();
+    }
+
+    @Test
+    void start_inSpanish_givesTheInstructionsInSpanish() throws Exception {
+        completePath();
+        enableBobAsVerifier();
+
+        MvcResult result = mockMvc.perform(post(DEMONSTRATIONS).header("Authorization", "Bearer " + anaToken)
+                .header("Accept-Language", "es-419").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"learningPathId\":" + pathId + ",\"modality\":\"AdvancedProject\"}")).andReturn();
+
+        assertThat(status(result)).as(body(result)).isEqualTo(201);
+        assertThat((String) read(result, "$.instructions")).startsWith("Construye").contains("3 días");
+    }
+
+    @Test
+    void start_ofAPathWithPendingNodes_isConflict() throws Exception {
+        enableBobAsVerifier();
+
+        MvcResult result = start(anaToken, pathId, "AdvancedProject");
 
         assertThat(status(result)).as(body(result)).isEqualTo(409);
         assertThat(title(result)).isEqualTo("PathNotCompleted");
     }
 
     @Test
-    void schedule_withoutVerifiers_isConflict() throws Exception {
+    void start_withoutVerifiers_isConflict() throws Exception {
         completePath();
 
-        MvcResult result = schedule(anaToken, pathId, "AdvancedProject", inDays(3));
+        MvcResult result = start(anaToken, pathId, "AdvancedProject");
 
         assertThat(status(result)).as(body(result)).isEqualTo(409);
         assertThat(title(result)).isEqualTo("NoVerifierAvailable");
     }
 
     @Test
-    void schedule_withInvalidData_isBadRequest() throws Exception {
+    void start_withInvalidModality_isBadRequest() throws Exception {
         completePath();
         enableBobAsVerifier();
 
-        MvcResult modality = schedule(anaToken, pathId, "Presential", inDays(3));
-        MvcResult missingModality = schedule(anaToken, pathId, null, inDays(3));
-        MvcResult missingMoment = schedule(anaToken, pathId, "AdvancedProject", null);
+        MvcResult modality = start(anaToken, pathId, "Presential");
+        MvcResult missingModality = start(anaToken, pathId, null);
 
         assertThat(status(modality)).isEqualTo(400);
         assertThat(title(modality)).isEqualTo("InvalidModality");
         assertThat(status(missingModality)).isEqualTo(400);
-        assertThat(status(missingMoment)).isEqualTo(400);
-        assertThat(title(missingMoment)).isEqualTo("InvalidSchedule");
+        assertThat(title(missingModality)).isEqualTo("InvalidModality");
     }
 
     @Test
-    void schedule_lessThan24HoursAhead_isConflict() throws Exception {
+    void start_ofAnotherStudentsOrUnknownPath_isForbiddenOrNotFound() throws Exception {
         completePath();
         enableBobAsVerifier();
 
-        MvcResult result = schedule(anaToken, pathId, "AdvancedProject",
-                Instant.now().plus(Duration.ofHours(3)).toString());
-
-        assertThat(status(result)).as(body(result)).isEqualTo(409);
-        assertThat(title(result)).isEqualTo("ScheduleTooSoon");
-    }
-
-    @Test
-    void schedule_ofAnotherStudentsOrUnknownPath_isForbiddenOrNotFound() throws Exception {
-        completePath();
-        enableBobAsVerifier();
-
-        MvcResult notOwner = schedule(carlaToken, pathId, "AdvancedProject", inDays(3));
-        MvcResult unknown = schedule(anaToken, 9999, "AdvancedProject", inDays(3));
+        MvcResult notOwner = start(carlaToken, pathId, "AdvancedProject");
+        MvcResult unknown = start(anaToken, 9999, "AdvancedProject");
 
         assertThat(status(notOwner)).isEqualTo(403);
         assertThat(title(notOwner)).isEqualTo("NotPathOwner");
@@ -241,17 +275,95 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
-    void schedule_twice_isConflictUntilTheFirstIsCancelled() throws Exception {
+    void start_twice_isConflictUntilTheFirstIsCancelled() throws Exception {
         completePath();
         enableBobAsVerifier();
-        int first = scheduleOk();
+        int first = startOk();
 
-        MvcResult second = schedule(anaToken, pathId, "AdvancedProject", inDays(4));
+        MvcResult second = start(anaToken, pathId, "AdvancedProject");
         assertThat(status(second)).isEqualTo(409);
         assertThat(title(second)).isEqualTo("DemonstrationAlreadyActive");
 
         assertThat(status(call(patch(DEMONSTRATIONS + "/" + first + "/cancel"), anaToken, null))).isEqualTo(200);
-        assertThat(status(schedule(anaToken, pathId, "AdvancedProject", inDays(4)))).isEqualTo(201);
+        assertThat(status(start(anaToken, pathId, "AdvancedProject"))).isEqualTo(201);
+    }
+
+    // ---------- Deadline (R5) ----------
+
+    @Test
+    void read_afterTheDeadlineWithoutVideo_showsItExpired() throws Exception {
+        completePath();
+        enableBobAsVerifier();
+        int id = startOk();
+        letTheDeadlinePass(id);
+
+        MvcResult byId = call(get(DEMONSTRATIONS + "/" + id), anaToken, null);
+        MvcResult mine = call(get(DEMONSTRATIONS + "/me"), anaToken, null);
+
+        assertThat((String) read(byId, "$.status")).isEqualTo("Expired");
+        assertThat(JsonPath.<List<String>>read(body(mine), "$[*].status")).containsExactly("Expired");
+    }
+
+    @Test
+    void scheduler_storesTheOverdueDemonstrationsAsExpiredAndLeavesTheOthers() throws Exception {
+        completePath();
+        enableBobAsVerifier();
+        int overdue = startOk();
+        letTheDeadlinePass(overdue);
+        // Another demonstration, of another path, still on time.
+        execute("INSERT INTO final_demonstrations (student_id, learning_path_id, skill_tag, verifier_user_id, "
+                + "modality, started_at, due_at, instructions, status, created_at, updated_at) VALUES ("
+                + carlaId + ", 9999, 'java', " + bob.getId() + ", 'SupervisedExam', now(), now() + interval '1 day', "
+                + "'Solve it.', 'Scheduled', now(), now())");
+        int onTime = Integer.parseInt(queryString("SELECT id FROM final_demonstrations WHERE learning_path_id = 9999"));
+
+        new FinalDemonstrationExpiryScheduler(demonstrationRepository, demonstrationCommands)
+                .expireOverdueDemonstrations();
+
+        assertThat(queryString("SELECT status FROM final_demonstrations WHERE id = " + overdue)).isEqualTo("Expired");
+        assertThat(queryString("SELECT status FROM final_demonstrations WHERE id = " + onTime)).isEqualTo("Scheduled");
+    }
+
+    @Test
+    void uploadVideo_afterTheDeadline_isConflictAndExpiresIt() throws Exception {
+        completePath();
+        enableBobAsVerifier();
+        int id = startOk();
+        letTheDeadlinePass(id);
+
+        MvcResult result = uploadVideo(anaToken, id, mp4(), "video/mp4");
+
+        assertThat(status(result)).as(body(result)).isEqualTo(409);
+        assertThat(title(result)).isEqualTo("DemonstrationDeadlinePassed");
+        assertThat(queryString("SELECT status FROM final_demonstrations WHERE id = " + id)).isEqualTo("Expired");
+        assertThat(((FakeFileStorageService) fileStorage).uploads()).isEmpty();
+    }
+
+    @Test
+    void start_afterAnExpiredDemonstration_isAllowed() throws Exception {
+        completePath();
+        enableBobAsVerifier();
+        int first = startOk();
+        letTheDeadlinePass(first);
+
+        MvcResult second = start(anaToken, pathId, "SupervisedExam");
+
+        assertThat(status(second)).as(body(second)).isEqualTo(201);
+        assertThat((Integer) read(second, "$.id")).isNotEqualTo(first);
+        assertThat(queryString("SELECT status FROM final_demonstrations WHERE id = " + first)).isEqualTo("Expired");
+    }
+
+    @Test
+    void reschedule_isNoLongerAvailable() throws Exception {
+        completePath();
+        enableBobAsVerifier();
+        int id = startOk();
+
+        MvcResult result = call(patch(DEMONSTRATIONS + "/" + id + "/reschedule"), anaToken,
+                "{\"scheduledAt\":\"" + Instant.now().plus(Duration.ofDays(5)) + "\"}");
+
+        assertThat(status(result)).isIn(404, 405);
+        assertThat(queryString("SELECT status FROM final_demonstrations WHERE id = " + id)).isEqualTo("Scheduled");
     }
 
     // ---------- Read ----------
@@ -260,7 +372,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     void getById_isForTheStudentAndTheVerifierOnly() throws Exception {
         completePath();
         enableBobAsVerifier();
-        int id = scheduleOk();
+        int id = startOk();
 
         assertThat(status(call(get(DEMONSTRATIONS + "/" + id), anaToken, null))).isEqualTo(200);
         assertThat(status(call(get(DEMONSTRATIONS + "/" + id), bobToken, null))).isEqualTo(200);
@@ -276,7 +388,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     void getMineAndAssigned_listEachPartysDemonstrations() throws Exception {
         completePath();
         enableBobAsVerifier();
-        int id = scheduleOk();
+        int id = startOk();
 
         MvcResult mine = call(get(DEMONSTRATIONS + "/me"), anaToken, null);
         MvcResult assigned = call(get(DEMONSTRATIONS + "/assigned"), bobToken, null);
@@ -290,59 +402,21 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
                 .isEmpty();
     }
 
-    // ---------- Reschedule and cancel ----------
-
-    @Test
-    void reschedule_movesTheDemonstration() throws Exception {
-        completePath();
-        enableBobAsVerifier();
-        int id = scheduleOk();
-        String later = Instant.now().plus(Duration.ofDays(6)).truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString();
-
-        MvcResult result = call(patch(DEMONSTRATIONS + "/" + id + "/reschedule"), anaToken,
-                "{\"scheduledAt\":\"" + later + "\"}");
-
-        assertThat(status(result)).as(body(result)).isEqualTo(200);
-        assertThat(Instant.parse(read(result, "$.scheduledAt"))).isEqualTo(Instant.parse(later));
-        assertThat((String) read(result, "$.status")).isEqualTo("Scheduled");
-    }
-
-    @Test
-    void reschedule_withBadDataOrByAnotherStudent_isRejected() throws Exception {
-        completePath();
-        enableBobAsVerifier();
-        int id = scheduleOk();
-
-        MvcResult tooSoon = call(patch(DEMONSTRATIONS + "/" + id + "/reschedule"), anaToken,
-                "{\"scheduledAt\":\"" + Instant.now().plus(Duration.ofHours(2)) + "\"}");
-        MvcResult missing = call(patch(DEMONSTRATIONS + "/" + id + "/reschedule"), anaToken, "{}");
-        MvcResult other = call(patch(DEMONSTRATIONS + "/" + id + "/reschedule"), carlaToken,
-                "{\"scheduledAt\":\"" + inDays(6) + "\"}");
-
-        assertThat(status(tooSoon)).isEqualTo(409);
-        assertThat(title(tooSoon)).isEqualTo("ScheduleTooSoon");
-        assertThat(status(missing)).isEqualTo(400);
-        assertThat(title(missing)).isEqualTo("InvalidSchedule");
-        assertThat(status(other)).isEqualTo(403);
-        assertThat(title(other)).isEqualTo("NotDemonstrationOwner");
-    }
+    // ---------- Cancel ----------
 
     @Test
     void cancel_thenChangingIt_isConflict() throws Exception {
         completePath();
         enableBobAsVerifier();
-        int id = scheduleOk();
+        int id = startOk();
 
         MvcResult cancelled = call(patch(DEMONSTRATIONS + "/" + id + "/cancel"), anaToken, null);
         MvcResult again = call(patch(DEMONSTRATIONS + "/" + id + "/cancel"), anaToken, null);
-        MvcResult reschedule = call(patch(DEMONSTRATIONS + "/" + id + "/reschedule"), anaToken,
-                "{\"scheduledAt\":\"" + inDays(6) + "\"}");
 
         assertThat(status(cancelled)).isEqualTo(200);
         assertThat((String) read(cancelled, "$.status")).isEqualTo("Cancelled");
         assertThat(status(again)).isEqualTo(409);
         assertThat(title(again)).isEqualTo("DemonstrationNotScheduled");
-        assertThat(status(reschedule)).isEqualTo(409);
         assertThat(JsonPath.<List<Integer>>read(body(call(get(DEMONSTRATIONS + "/assigned"), bobToken, null)),
                 "$[*].id")).isEmpty();
     }
@@ -377,7 +451,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     private int demonstrationWithVideo() throws Exception {
         completePath();
         enableBobAsVerifier();
-        int id = scheduleOk();
+        int id = startOk();
         MvcResult uploaded = uploadVideo(anaToken, id, mp4(), "video/mp4");
         assertThat(status(uploaded)).as(body(uploaded)).isEqualTo(200);
         return id;
@@ -387,7 +461,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     void uploadVideo_storesItAndMarksTheDemonstration() throws Exception {
         completePath();
         enableBobAsVerifier();
-        int id = scheduleOk();
+        int id = startOk();
 
         MvcResult result = uploadVideo(anaToken, id, mp4(), "video/mp4");
 
@@ -405,7 +479,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     void uploadVideo_withInvalidFileOrUser_isRejected() throws Exception {
         completePath();
         enableBobAsVerifier();
-        int id = scheduleOk();
+        int id = startOk();
 
         MvcResult notVideo = uploadVideo(anaToken, id, new byte[256], "video/mp4");
         MvcResult wrongType = uploadVideo(anaToken, id, mp4(), "video/webm");
@@ -430,7 +504,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     void uploadVideo_ofACancelledDemonstration_isConflict() throws Exception {
         completePath();
         enableBobAsVerifier();
-        int id = scheduleOk();
+        int id = startOk();
         call(patch(DEMONSTRATIONS + "/" + id + "/cancel"), anaToken, null);
 
         MvcResult result = uploadVideo(anaToken, id, mp4(), "video/mp4");
@@ -471,7 +545,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     void getVideo_withoutVideo_orUnknown_isNotFound() throws Exception {
         completePath();
         enableBobAsVerifier();
-        int id = scheduleOk();
+        int id = startOk();
 
         MvcResult noVideo = call(get(DEMONSTRATIONS + "/" + id + "/video"), anaToken, null);
         MvcResult unknown = call(get(DEMONSTRATIONS + "/9999/video"), anaToken, null);
@@ -494,20 +568,20 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
         assertThat((String) read(result, "$.feedback")).isEqualTo("Well explained.");
         assertThat((String) read(result, "$.reviewedAt")).isNotBlank();
 
-        MvcResult again = schedule(anaToken, pathId, "AdvancedProject", inDays(5));
+        MvcResult again = start(anaToken, pathId, "AdvancedProject");
         assertThat(status(again)).isEqualTo(409);
         assertThat(title(again)).isEqualTo("DemonstrationAlreadyActive");
     }
 
     @Test
-    void review_rejectsAndLetsTheStudentScheduleAgain() throws Exception {
+    void review_rejectsAndLetsTheStudentStartAgain() throws Exception {
         int id = demonstrationWithVideo();
 
         MvcResult result = review(bobToken, id, "{\"score\":50,\"feedback\":\"The tests are missing.\"}");
 
         assertThat(status(result)).as(body(result)).isEqualTo(200);
         assertThat((String) read(result, "$.status")).isEqualTo("Rejected");
-        assertThat(status(schedule(anaToken, pathId, "SupervisedExam", inDays(5)))).isEqualTo(201);
+        assertThat(status(start(anaToken, pathId, "SupervisedExam"))).isEqualTo(201);
     }
 
     @Test
@@ -536,7 +610,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     void review_beforeTheVideo_isConflict() throws Exception {
         completePath();
         enableBobAsVerifier();
-        int withoutVideo = scheduleOk();
+        int withoutVideo = startOk();
 
         MvcResult early = review(bobToken, withoutVideo, "{\"score\":90}");
 
@@ -544,7 +618,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
         assertThat(title(early)).isEqualTo("VideoNotSubmitted");
 
         assertThat(status(call(patch(DEMONSTRATIONS + "/" + withoutVideo + "/cancel"), anaToken, null))).isEqualTo(200);
-        assertThat(status(schedule(anaToken, pathId, "AdvancedProject", inDays(4)))).isEqualTo(201);
+        assertThat(status(start(anaToken, pathId, "AdvancedProject"))).isEqualTo(201);
     }
 
     @Test

@@ -12,9 +12,13 @@ import java.time.Instant;
  * @param skillTag       the skill of the path the assigned verifier is enabled in
  * @param verifierUserId the assigned verifier
  * @param modality       AdvancedProject or SupervisedExam
- * @param scheduledAt    when the demonstration takes place (UTC)
- * @param status         Scheduled, VideoSubmitted, Approved, Rejected or Cancelled
- * @param createdAt      when it was scheduled (UTC)
+ * @param startedAt      when the student started it (UTC)
+ * @param dueAt          until when the video is accepted (UTC): startedAt plus 3 days (AdvancedProject) or 24 hours
+ *                       (SupervisedExam)
+ * @param instructions   what the student has to do: the fixed statement of the modality with the skills of the path
+ * @param status         Scheduled (started, waiting for the video), VideoSubmitted, Approved, Rejected, Cancelled or
+ *                       Expired (the deadline passed without a video; shown as soon as it passes)
+ * @param createdAt      when it was started (UTC)
  * @param updatedAt      when it last changed (UTC)
  * @param hasVideo       whether the student uploaded the video (read it with GET /{id}/video)
  * @param videoContentType the MIME type of the video; null without video
@@ -27,8 +31,8 @@ import java.time.Instant;
 public record FinalDemonstrationResource(
         int id, int studentId, int learningPathId, String skillTag, int verifierUserId,
         @Schema(allowableValues = {"AdvancedProject", "SupervisedExam"}) String modality,
-        Instant scheduledAt,
-        @Schema(allowableValues = {"Scheduled", "VideoSubmitted", "Approved", "Rejected", "Cancelled"})
+        Instant startedAt, Instant dueAt, String instructions,
+        @Schema(allowableValues = {"Scheduled", "VideoSubmitted", "Approved", "Rejected", "Cancelled", "Expired"})
         String status,
         Instant createdAt, Instant updatedAt,
         boolean hasVideo, String videoContentType, Instant videoSubmittedAt, Integer score, String feedback,

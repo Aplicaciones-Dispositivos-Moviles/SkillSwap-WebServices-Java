@@ -11,6 +11,7 @@ import com.innovify.skillswap.assessmentpeerreview.domain.repositories.FinalDemo
 import com.innovify.skillswap.credentialverification.application.acl.FileStorageContextFacade;
 import com.innovify.skillswap.shared.application.Result;
 import com.innovify.skillswap.shared.domain.events.DomainEventPublisher;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
@@ -24,8 +25,9 @@ import org.springframework.transaction.support.TransactionOperations;
 /**
  * Video and review of the final demonstration. Like the other command services it is not {@code @Transactional}.
  *
- * <p>The video is validated (size and real type, detected from its first bytes) and stored first, outside any
- * transaction; then, in one transaction with the demonstration locked, it is attached. If that fails the new file is
+ * <p>The video is accepted only until the deadline of the demonstration (R5); a demonstration whose deadline passed
+ * without a video is stored as expired. The video is validated (size and real type, detected from its first bytes)
+ * and stored first, outside any transaction; then, in one transaction with the demonstration locked, it is attached. If that fails the new file is
  * deleted, and when it replaces a previous video the old file is deleted once committed. The review is recorded with
  * the demonstration locked and {@code FinalDemonstrationReviewed} is published once it is committed.
  */
@@ -68,6 +70,9 @@ public class DemonstrationEvaluationCommandServiceImpl implements DemonstrationE
             if (!found.get().acceptsVideo()) {
                 return failures.failure(AssessmentPeerReviewError.DEMONSTRATION_CLOSED);
             }
+            if (found.get().getDueAt().isBefore(Instant.now())) {
+                return transactions.execute(status -> rejectLate(command.demonstrationId()));
+            }
 
             AssessmentPeerReviewError fileError = validateVideo(command);
             if (fileError != null) {
@@ -97,6 +102,9 @@ public class DemonstrationEvaluationCommandServiceImpl implements DemonstrationE
                 FinalDemonstration demonstration = locked.get();
                 if (!demonstration.acceptsVideo()) {
                     return failures.<FinalDemonstration>failure(AssessmentPeerReviewError.DEMONSTRATION_CLOSED);
+                }
+                if (demonstration.getDueAt().isBefore(Instant.now())) {
+                    return rejectLate(command.demonstrationId());
                 }
                 replaced[0] = demonstration.getVideoStorageReference();
                 demonstration.attachVideo(newReference, contentType, command.content().length);
@@ -164,6 +172,17 @@ public class DemonstrationEvaluationCommandServiceImpl implements DemonstrationE
             log.error("The final demonstration {} could not be reviewed", command.demonstrationId(), exception);
             return failures.failure(AssessmentPeerReviewFailures.toError(exception));
         }
+    }
+
+    /**
+     * The deadline passed: the video is refused and, when the demonstration was still waiting for it, it is stored as
+     * expired. Runs inside the current transaction.
+     */
+    private Result<FinalDemonstration> rejectLate(int demonstrationId) {
+        demonstrationRepository.findByIdForUpdate(demonstrationId)
+                .filter(demonstration -> demonstration.isOverdue(Instant.now()))
+                .ifPresent(demonstration -> demonstrationRepository.save(demonstration.expire(Instant.now())));
+        return failures.failure(AssessmentPeerReviewError.DEMONSTRATION_DEADLINE_PASSED);
     }
 
     private static AssessmentPeerReviewError validateVideo(SubmitDemonstrationVideoCommand command) {

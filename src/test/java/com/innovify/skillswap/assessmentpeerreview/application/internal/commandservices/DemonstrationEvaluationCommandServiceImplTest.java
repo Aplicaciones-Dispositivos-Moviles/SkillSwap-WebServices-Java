@@ -41,7 +41,7 @@ class DemonstrationEvaluationCommandServiceImplTest {
         service = new DemonstrationEvaluationCommandServiceImpl(demonstrations, storage, events,
                 TransactionOperations.withoutTransaction(), TestMessages.source());
         demonstration = demonstrations.save(new FinalDemonstration(STUDENT, 5, "java", VERIFIER,
-                DemonstrationModality.ADVANCED_PROJECT, Instant.now().plus(Duration.ofDays(3))));
+                DemonstrationModality.ADVANCED_PROJECT, Instant.now(), "Build a project that applies java."));
     }
 
     @AfterEach
@@ -162,6 +162,21 @@ class DemonstrationEvaluationCommandServiceImplTest {
         demonstration.cancel();
         assertFailure(upload(mp4(), "video/mp4"), AssessmentPeerReviewError.DEMONSTRATION_CLOSED);
         assertThat(storage.uploads()).isEmpty();
+    }
+
+    @Test
+    void upload_afterTheDeadline_isRejectedExpiresTheDemonstrationAndStoresNothing() {
+        FinalDemonstration late = demonstrations.save(new FinalDemonstration(STUDENT, 6, "java", VERIFIER,
+                DemonstrationModality.SUPERVISED_EXAM, Instant.now().minus(Duration.ofHours(25)), "Solve it."));
+
+        Result<FinalDemonstration> result = service.handle(new SubmitDemonstrationVideoCommand(late.getId(), STUDENT,
+                mp4(), "video/mp4"));
+
+        assertFailure(result, AssessmentPeerReviewError.DEMONSTRATION_DEADLINE_PASSED);
+        assertThat(late.getStatus()).isEqualTo(DemonstrationStatus.EXPIRED);
+        assertThat(late.hasVideo()).isFalse();
+        assertThat(storage.uploads()).isEmpty();
+        assertThat(demonstrations.lockedDemonstrations()).containsExactly(late.getId());
     }
 
     @Test

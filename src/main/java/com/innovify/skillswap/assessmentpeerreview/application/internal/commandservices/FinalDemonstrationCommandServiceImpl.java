@@ -6,21 +6,24 @@ import com.innovify.skillswap.assessmentpeerreview.application.internal.Demonstr
 import com.innovify.skillswap.assessmentpeerreview.domain.model.AssessmentPeerReviewError;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.FinalDemonstration;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.CancelFinalDemonstrationCommand;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.RescheduleFinalDemonstrationCommand;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ScheduleFinalDemonstrationCommand;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ExpireFinalDemonstrationCommand;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.StartFinalDemonstrationCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.FinalDemonstrationCancelled;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.events.FinalDemonstrationScheduled;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.FinalDemonstrationStarted;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationModality;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.FinalDemonstrationRepository;
 import com.innovify.skillswap.learningpathengine.application.acl.LearningPathContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.PathCompletionView;
 import com.innovify.skillswap.shared.application.Result;
 import com.innovify.skillswap.shared.domain.events.DomainEventPublisher;
-import com.innovify.skillswap.shared.domain.exceptions.DomainException;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
@@ -29,9 +32,11 @@ import org.springframework.transaction.support.TransactionOperations;
  * Final demonstration command service. Like the other command services it is not {@code @Transactional}: the
  * checks run first and the writes go in one explicit transaction.
  *
- * <p>The path must be completed and belong to the student, the moment must be at least 24 hours ahead and the path
- * cannot have another demonstration that still counts. The verifier is chosen among the available ones enabled in a
- * skill of the path, with the least work. Changing a demonstration reads it with a lock inside the transaction.
+ * <p>The path must be completed and belong to the student and cannot have another demonstration that still counts;
+ * one whose deadline passed without a video is expired on the way. The demonstration starts now, is due after the
+ * time limit of the modality and carries the fixed instructions of the modality, written in the language of the
+ * request with the skills of the path. The verifier is chosen among the available ones enabled in a skill of the
+ * path, with the least work. Changing a demonstration reads it with a lock inside the transaction.
  */
 @Service
 public class FinalDemonstrationCommandServiceImpl implements FinalDemonstrationCommandService {
@@ -43,6 +48,7 @@ public class FinalDemonstrationCommandServiceImpl implements FinalDemonstrationC
     private final DemonstrationAssignmentService assignmentService;
     private final DomainEventPublisher eventPublisher;
     private final TransactionOperations transactions;
+    private final MessageSource messageSource;
     private final AssessmentPeerReviewFailures failures;
 
     public FinalDemonstrationCommandServiceImpl(FinalDemonstrationRepository demonstrationRepository,
@@ -56,11 +62,12 @@ public class FinalDemonstrationCommandServiceImpl implements FinalDemonstrationC
         this.assignmentService = assignmentService;
         this.eventPublisher = eventPublisher;
         this.transactions = transactions;
+        this.messageSource = messageSource;
         this.failures = new AssessmentPeerReviewFailures(messageSource);
     }
 
     @Override
-    public Result<FinalDemonstration> handle(ScheduleFinalDemonstrationCommand command) {
+    public Result<FinalDemonstration> handle(StartFinalDemonstrationCommand command) {
         try {
             Optional<PathCompletionView> found = learningPathFacade.getPathCompletion(command.learningPathId());
             if (found.isEmpty()) {
@@ -73,16 +80,12 @@ public class FinalDemonstrationCommandServiceImpl implements FinalDemonstrationC
             if (command.modality() == null) {
                 return failures.failure(AssessmentPeerReviewError.INVALID_MODALITY);
             }
-            if (command.scheduledAt() == null) {
-                return failures.failure(AssessmentPeerReviewError.INVALID_SCHEDULE);
-            }
             if (!path.completed()) {
                 return failures.failure(AssessmentPeerReviewError.PATH_NOT_COMPLETED);
             }
-            if (!FinalDemonstration.isFarEnough(command.scheduledAt(), Instant.now())) {
-                return failures.failure(AssessmentPeerReviewError.SCHEDULE_TOO_SOON);
-            }
-            if (demonstrationRepository.findBlockingByLearningPathId(path.pathId()).isPresent()) {
+            Instant now = Instant.now();
+            Optional<FinalDemonstration> blocking = demonstrationRepository.findBlockingByLearningPathId(path.pathId());
+            if (blocking.isPresent() && !blocking.get().isOverdue(now)) {
                 return failures.failure(AssessmentPeerReviewError.DEMONSTRATION_ALREADY_ACTIVE);
             }
 
@@ -93,45 +96,37 @@ public class FinalDemonstrationCommandServiceImpl implements FinalDemonstrationC
             }
 
             FinalDemonstration demonstration = new FinalDemonstration(command.studentId(), path.pathId(),
-                    assignment.get().skillTag(), assignment.get().verifierUserId(), command.modality(),
-                    command.scheduledAt());
-            FinalDemonstration saved;
+                    assignment.get().skillTag(), assignment.get().verifierUserId(), command.modality(), now,
+                    instructions(command.modality(), path.skillTags()));
+            Integer overdueId = blocking.map(FinalDemonstration::getId).orElse(null);
+            Result<FinalDemonstration> result;
             try {
-                saved = transactions.execute(status -> demonstrationRepository.save(demonstration));
+                result = transactions.execute(status -> {
+                    // The previous demonstration ran out of time without a video: it expires so this one can start.
+                    if (overdueId != null) {
+                        Optional<FinalDemonstration> previous = demonstrationRepository.findByIdForUpdate(overdueId);
+                        if (previous.isPresent() && previous.get().isOverdue(Instant.now())) {
+                            demonstrationRepository.save(previous.get().expire(Instant.now()));
+                        }
+                    }
+                    return Result.success(demonstrationRepository.save(demonstration));
+                });
             } catch (DataIntegrityViolationException exception) {
-                // Two requests at once: the unique index lets only one demonstration per path through.
+                // Two requests at once, or the previous one got its video meanwhile: the unique index lets only one
+                // demonstration per path through.
                 if (demonstrationRepository.findBlockingByLearningPathId(path.pathId()).isPresent()) {
                     return failures.failure(AssessmentPeerReviewError.DEMONSTRATION_ALREADY_ACTIVE);
                 }
                 throw exception;
             }
 
-            eventPublisher.publish(new FinalDemonstrationScheduled(saved.getId(), saved.getStudentId(),
-                    saved.getVerifierUserId(), saved.getSkillTag(), saved.getScheduledAt()));
-            return Result.success(saved);
-        } catch (DomainException exception) {
-            return failures.failure(AssessmentPeerReviewError.INVALID_SCHEDULE);
+            FinalDemonstration saved = result.value();
+            eventPublisher.publish(new FinalDemonstrationStarted(saved.getId(), saved.getStudentId(),
+                    saved.getVerifierUserId(), saved.getSkillTag(), saved.getStartedAt(), saved.getDueAt()));
+            return result;
         } catch (RuntimeException exception) {
-            log.error("The final demonstration of the path {} could not be scheduled", command.learningPathId(),
+            log.error("The final demonstration of the path {} could not be started", command.learningPathId(),
                     exception);
-            return failures.failure(AssessmentPeerReviewFailures.toError(exception));
-        }
-    }
-
-    @Override
-    public Result<FinalDemonstration> handle(RescheduleFinalDemonstrationCommand command) {
-        try {
-            if (command.scheduledAt() == null) {
-                return failures.failure(AssessmentPeerReviewError.INVALID_SCHEDULE);
-            }
-            if (!FinalDemonstration.isFarEnough(command.scheduledAt(), Instant.now())) {
-                return failures.failure(AssessmentPeerReviewError.SCHEDULE_TOO_SOON);
-            }
-
-            return change(command.demonstrationId(), command.studentId(),
-                    demonstration -> demonstration.reschedule(command.scheduledAt()), false);
-        } catch (RuntimeException exception) {
-            log.error("The final demonstration {} could not be rescheduled", command.demonstrationId(), exception);
             return failures.failure(AssessmentPeerReviewFailures.toError(exception));
         }
     }
@@ -139,43 +134,74 @@ public class FinalDemonstrationCommandServiceImpl implements FinalDemonstrationC
     @Override
     public Result<FinalDemonstration> handle(CancelFinalDemonstrationCommand command) {
         try {
-            return change(command.demonstrationId(), command.studentId(), FinalDemonstration::cancel, true);
+            if (demonstrationRepository.findById(command.demonstrationId()).isEmpty()) {
+                return failures.failure(AssessmentPeerReviewError.DEMONSTRATION_NOT_FOUND);
+            }
+
+            Result<FinalDemonstration> result = transactions.execute(status -> {
+                // Read again under the lock: it may have been cancelled or received its video meanwhile.
+                Optional<FinalDemonstration> locked = demonstrationRepository.findByIdForUpdate(
+                        command.demonstrationId());
+                if (locked.isEmpty()) {
+                    return failures.<FinalDemonstration>failure(AssessmentPeerReviewError.DEMONSTRATION_NOT_FOUND);
+                }
+                FinalDemonstration demonstration = locked.get();
+                if (!demonstration.isOwnedBy(command.studentId())) {
+                    return failures.<FinalDemonstration>failure(AssessmentPeerReviewError.NOT_DEMONSTRATION_OWNER);
+                }
+                if (demonstration.isOverdue(Instant.now())) {
+                    // Nothing to cancel any more: the deadline passed, so it is stored as expired.
+                    demonstrationRepository.save(demonstration.expire(Instant.now()));
+                    return failures.<FinalDemonstration>failure(
+                            AssessmentPeerReviewError.DEMONSTRATION_DEADLINE_PASSED);
+                }
+                if (!demonstration.isScheduled()) {
+                    return failures.<FinalDemonstration>failure(AssessmentPeerReviewError.DEMONSTRATION_NOT_SCHEDULED);
+                }
+                return Result.success(demonstrationRepository.save(demonstration.cancel()));
+            });
+
+            if (result.isSuccess()) {
+                FinalDemonstration saved = result.value();
+                eventPublisher.publish(new FinalDemonstrationCancelled(saved.getId(), saved.getStudentId(),
+                        saved.getVerifierUserId()));
+            }
+            return result;
         } catch (RuntimeException exception) {
             log.error("The final demonstration {} could not be cancelled", command.demonstrationId(), exception);
             return failures.failure(AssessmentPeerReviewFailures.toError(exception));
         }
     }
 
-    /** Applies a change to a scheduled demonstration of the student, read with a lock; publishes the cancellation. */
-    private Result<FinalDemonstration> change(int demonstrationId, int studentId,
-                                              java.util.function.Consumer<FinalDemonstration> change,
-                                              boolean cancellation) {
-        if (demonstrationRepository.findById(demonstrationId).isEmpty()) {
+    @Override
+    public Result<FinalDemonstration> handle(ExpireFinalDemonstrationCommand command) {
+        try {
+            return transactions.execute(status -> change(command.demonstrationId(), demonstration -> {
+                if (!demonstration.isOverdue(Instant.now())) {
+                    return failures.failure(AssessmentPeerReviewError.DEMONSTRATION_NOT_SCHEDULED);
+                }
+                return Result.success(demonstrationRepository.save(demonstration.expire(Instant.now())));
+            }));
+        } catch (RuntimeException exception) {
+            log.error("The final demonstration {} could not be expired", command.demonstrationId(), exception);
+            return failures.failure(AssessmentPeerReviewFailures.toError(exception));
+        }
+    }
+
+    /** Reads the demonstration with a lock (inside the current transaction) and applies the change to it. */
+    private Result<FinalDemonstration> change(int demonstrationId,
+                                              Function<FinalDemonstration, Result<FinalDemonstration>> change) {
+        Optional<FinalDemonstration> locked = demonstrationRepository.findByIdForUpdate(demonstrationId);
+        if (locked.isEmpty()) {
             return failures.failure(AssessmentPeerReviewError.DEMONSTRATION_NOT_FOUND);
         }
+        return change.apply(locked.get());
+    }
 
-        Result<FinalDemonstration> result = transactions.execute(status -> {
-            // Read again under the lock: it may have been cancelled meanwhile.
-            Optional<FinalDemonstration> locked = demonstrationRepository.findByIdForUpdate(demonstrationId);
-            if (locked.isEmpty()) {
-                return failures.<FinalDemonstration>failure(AssessmentPeerReviewError.DEMONSTRATION_NOT_FOUND);
-            }
-            FinalDemonstration demonstration = locked.get();
-            if (!demonstration.isOwnedBy(studentId)) {
-                return failures.<FinalDemonstration>failure(AssessmentPeerReviewError.NOT_DEMONSTRATION_OWNER);
-            }
-            if (!demonstration.isScheduled()) {
-                return failures.<FinalDemonstration>failure(AssessmentPeerReviewError.DEMONSTRATION_NOT_SCHEDULED);
-            }
-            change.accept(demonstration);
-            return Result.success(demonstrationRepository.save(demonstration));
-        });
-
-        if (cancellation && result.isSuccess()) {
-            FinalDemonstration saved = result.value();
-            eventPublisher.publish(new FinalDemonstrationCancelled(saved.getId(), saved.getStudentId(),
-                    saved.getVerifierUserId()));
-        }
-        return result;
+    /** The fixed statement of the modality with the skills of the path, in the language of the request (no AI). */
+    private String instructions(DemonstrationModality modality, List<String> skillTags) {
+        String skills = String.join(", ", skillTags.stream().map(tag -> tag.replace('-', ' ')).toList());
+        String code = "FinalDemonstrationInstructions" + modality.value();
+        return messageSource.getMessage(code, new Object[]{skills}, LocaleContextHolder.getLocale());
     }
 }

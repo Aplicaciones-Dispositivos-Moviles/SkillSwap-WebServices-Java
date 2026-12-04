@@ -129,6 +129,18 @@ class AssessmentPeerReviewPersistenceTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void profile_findValidFounders_leavesOutTheRevokedFoundersAndTheOthers() throws Exception {
+        profiles.save(new VerifierProfile(2, "http-basics"));
+        profiles.save(new VerifierProfile(3, "http-basics").suspend(9, "Low reliability", java.time.Instant.now()));
+        profiles.save(new VerifierProfile(4, "http-basics").revoke());
+        profiles.save(new VerifierProfile(5, "http-basics"));
+        execute("UPDATE verifier_profiles SET founder = true WHERE verifier_user_id IN (3, 4, 5)");
+
+        assertThat(profiles.findValidFounders()).extracting(VerifierProfile::getVerifierUserId)
+                .containsExactlyInAnyOrder(3, 5);
+    }
+
+    @Test
     void case_averageResolutionSecondsByVerifier_averagesTheResolvedCases() throws Exception {
         int first = addCase(1, 1, 10).getId();
         int second = addCase(2, 2, 11).getId();

@@ -43,6 +43,11 @@ public class VerifierProfileRepositoryAdapter implements VerifierProfileReposito
     }
 
     @Override
+    public List<VerifierProfile> findValidFounders() {
+        return jpaRepository.findByFounderTrueAndVerifiedTrue();
+    }
+
+    @Override
     public List<VerifierProfile> findAll() {
         return jpaRepository.findAll();
     }

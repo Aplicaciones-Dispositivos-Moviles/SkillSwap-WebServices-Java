@@ -42,6 +42,19 @@ class VerifierProfileContextFacadeImplTest {
     }
 
     @Test
+    void aRevokedFounder_isNoLongerAFounder() {
+        VerifierProfile revoked = profiles.save(new VerifierProfile(2, "http-basics"));
+        ReflectionTestUtils.setField(revoked, "founder", true);
+        revoked.revoke();
+        VerifierProfile active = profiles.save(new VerifierProfile(3, "http-basics"));
+        ReflectionTestUtils.setField(active, "founder", true);
+
+        assertThat(facade.isFounder(2)).isFalse();
+        assertThat(facade.isFounder(3)).isTrue();
+        assertThat(facade.findFounderUserIds()).containsExactly(3);
+    }
+
+    @Test
     void aSuspendedVerifier_isNotEnabledNorAvailable() {
         profiles.save(new VerifierProfile(2, "http-basics").suspend(9, "Low reliability", java.time.Instant.now()));
         profiles.save(new VerifierProfile(3, "http-basics"));

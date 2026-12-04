@@ -45,13 +45,15 @@ public class VerifierProfileContextFacadeImpl implements VerifierProfileContextF
 
     @Override
     public boolean isFounder(int userId) {
-        return profileRepository.findByUserId(userId).map(VerifierProfile::isFounder).orElse(false);
+        // A revoked founder no longer counts: the flag stays, but they are not senior while the profile is revoked.
+        return profileRepository.findByUserId(userId)
+                .map(profile -> profile.isFounder() && profile.isVerified())
+                .orElse(false);
     }
 
     @Override
     public Set<Integer> findFounderUserIds() {
-        return profileRepository.findAll().stream()
-                .filter(VerifierProfile::isFounder)
+        return profileRepository.findValidFounders().stream()
                 .map(VerifierProfile::getVerifierUserId)
                 .collect(Collectors.toUnmodifiableSet());
     }

@@ -20,10 +20,10 @@ public interface VerifierProfileContextFacade {
     /** Whether the user has a verifier profile that was not revoked. */
     boolean isEnabledVerifier(int userId);
 
-    /** Whether the user is a founding verifier (R2); false without a profile. */
+    /** Whether the user is a founding verifier (R2) whose profile was not revoked; false without a profile. */
     boolean isFounder(int userId);
 
-    /** The user ids of the founding verifiers (a handful, seeded once). */
+    /** The user ids of the founding verifiers (a handful, seeded once) whose profile was not revoked. */
     Set<Integer> findFounderUserIds();
 
     /** The enabled verifiers who are available right now, with their workload, ordered by user id. */

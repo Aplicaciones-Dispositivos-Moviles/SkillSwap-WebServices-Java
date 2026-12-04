@@ -80,6 +80,11 @@ public class FakeCredentialContextFacade implements CredentialContextFacade {
         return details.stream().filter(certificate -> certificate.id() == certificateId).findFirst();
     }
 
+    @Override
+    public Optional<CertificateEvidence> reassessCertificateRisk(int certificateId) {
+        return getCertificate(certificateId);
+    }
+
     private void failIfConfigured() {
         if (exceptionToThrow != null) {
             throw exceptionToThrow;

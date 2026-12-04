@@ -25,6 +25,14 @@ public interface CredentialContextFacade {
     /** A certificate, whatever its owner and status; empty when it does not exist. */
     Optional<CertificateEvidence> getCertificate(int certificateId);
 
+    /**
+     * The certificate after calculating its risk again when it was stored Unverified before risk routing (R4), so it
+     * follows the same rules as a new one; any other certificate is returned as it is. Empty when it does not exist.
+     *
+     * @throws IllegalStateException when the reassessment could not be saved
+     */
+    Optional<CertificateEvidence> reassessCertificateRisk(int certificateId);
+
     /** The data a verifier reviews to decide on a certificate; empty when it does not exist. */
     Optional<CertificateReviewView> getCertificateForReview(int certificateId);
 

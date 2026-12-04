@@ -195,6 +195,36 @@ public class Certificate {
      */
     public Certificate assessRisk(RiskAssessment riskAssessment) {
         ensureStatus(VerificationStatus.PENDING, "Risk can only be assessed on a pending certificate.");
+        applyRisk(riskAssessment);
+        return this;
+    }
+
+    /**
+     * Whether it was stored Unverified before risk routing (R4) existed and is not a medium-risk certificate waiting
+     * for its case: its risk has to be calculated again before it can be used.
+     */
+    public boolean needsRiskReassessment() {
+        return status == VerificationStatus.UNVERIFIED && !requiresReview();
+    }
+
+    /**
+     * Calculates the risk again of a certificate stored before R4, with today's data, and routes it like a new one:
+     * low risk is Verified, medium risk waits for its case and high risk is Suspicious.
+     *
+     * @throws DomainException when the certificate does not need a reassessment
+     */
+    public Certificate reassessRisk(RiskAssessment riskAssessment, boolean holderNameMismatch) {
+        if (!needsRiskReassessment()) {
+            throw new DomainException("Only an unverified certificate stored before risk routing can be reassessed.");
+        }
+        if (holderNameMismatch) {
+            this.holderNameMismatch = true;
+        }
+        applyRisk(riskAssessment);
+        return this;
+    }
+
+    private void applyRisk(RiskAssessment riskAssessment) {
         this.riskAssessment = riskAssessment;
         switch (riskAssessment.level()) {
             case HIGH_RISK -> this.status = VerificationStatus.SUSPICIOUS;
@@ -204,7 +234,6 @@ public class Certificate {
                 this.verifiedAt = Instant.now();
             }
         }
-        return this;
     }
 
     /** Whether it is a medium-risk certificate still waiting to be reviewed as a case: Unverified with risk Review. */

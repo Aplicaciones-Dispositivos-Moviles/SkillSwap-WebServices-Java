@@ -4,6 +4,7 @@ import com.innovify.skillswap.credentialverification.application.commandservices
 import com.innovify.skillswap.credentialverification.application.queryservices.CertificateQueryService;
 import com.innovify.skillswap.credentialverification.domain.model.CredentialVerificationError;
 import com.innovify.skillswap.credentialverification.domain.model.aggregates.Certificate;
+import com.innovify.skillswap.credentialverification.domain.model.commands.ReassessCertificateRiskCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateDisputeCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateReviewCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.StartCertificateReviewCommand;
@@ -74,6 +75,18 @@ public class CredentialContextFacadeImpl implements CredentialContextFacade {
     @Override
     public Optional<CertificateEvidence> getCertificate(int certificateId) {
         return certificateRepository.findById(certificateId).map(CredentialContextFacadeImpl::toEvidence);
+    }
+
+    @Override
+    public Optional<CertificateEvidence> reassessCertificateRisk(int certificateId) {
+        var result = commandService.handle(new ReassessCertificateRiskCommand(certificateId));
+        if (result.isSuccess()) {
+            return Optional.of(toEvidence(result.value()));
+        }
+        if (result.error() == CredentialVerificationError.CERTIFICATE_NOT_FOUND) {
+            return Optional.empty();
+        }
+        throw new IllegalStateException("Could not reassess the risk of the certificate " + certificateId);
     }
 
     private static CertificateEvidence toEvidence(Certificate certificate) {

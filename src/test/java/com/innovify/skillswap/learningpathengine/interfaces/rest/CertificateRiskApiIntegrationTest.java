@@ -219,6 +219,51 @@ class CertificateRiskApiIntegrationTest extends PostgresIntegrationTest {
         assertThat(queryString("SELECT count(*) FROM verification_cases")).isEqualTo("0");
     }
 
+    // ---------- Certificates stored before risk routing ----------
+
+    /** Turns a certificate back into one stored before R4: Unverified, whatever its risk. */
+    private void makeLegacyUnverified(int certificateId) throws Exception {
+        execute("UPDATE certificates SET status = 'Unverified', verified_at = NULL WHERE id = " + certificateId);
+    }
+
+    @Test
+    @DisplayName("R4: linking an old Unverified certificate whose risk is still low verifies it and completes the node")
+    void link_legacyLowRisk_isReassessedAndCompletesTheNode() throws Exception {
+        int nodeId = nodeId();
+        int certificateId = read(uploadLowRisk(), "$.id");
+        makeLegacyUnverified(certificateId);
+
+        MvcResult result = link(nodeId, certificateId);
+
+        assertThat(status(result)).as(body(result)).isEqualTo(200);
+        assertThat((String) read(result, "$.certificateStatus")).isEqualTo("Verified");
+        assertThat((String) read(result, "$.node.status")).isEqualTo("Completed");
+        assertThat(certificateStatus(certificateId)).isEqualTo("Verified");
+        assertThat(queryString("SELECT verified_at IS NOT NULL FROM certificates WHERE id = " + certificateId))
+                .isEqualTo("t");
+        assertThat(queryString("SELECT count(*) FROM verification_cases")).isEqualTo("0");
+    }
+
+    @Test
+    @DisplayName("R4: an old Unverified certificate is scored again with today's data, so a new duplicate opens a case")
+    void link_legacyCertificateNowDuplicated_opensACertificateCase() throws Exception {
+        int nodeId = nodeId();
+        MvcResult uploaded = upload(anaToken, newFile(), "CN-2024-0042");
+        assertThat((String) read(uploaded, "$.status")).isEqualTo("Verified");
+        int certificateId = read(uploaded, "$.id");
+        makeLegacyUnverified(certificateId);
+        // Bob registers the same certificate number afterwards (+30, medium risk).
+        assertThat(status(upload(bobToken, newFile(), "CN-2024-0042"))).isEqualTo(201);
+
+        MvcResult result = link(nodeId, certificateId);
+
+        assertThat(status(result)).as(body(result)).isEqualTo(200);
+        assertThat((String) read(result, "$.certificateStatus")).isEqualTo("UnderReview");
+        assertThat((Object) read(result, "$.verificationCaseId")).isNotNull();
+        assertThat(nodeStatus(nodeId)).isNotEqualTo("Completed");
+        assertThat(queryString("SELECT risk_score FROM certificates WHERE id = " + certificateId)).isEqualTo("30");
+    }
+
     // ---------- Medium risk ----------
 
     @Test

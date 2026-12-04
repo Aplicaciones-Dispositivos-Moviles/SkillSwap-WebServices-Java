@@ -146,6 +146,11 @@ public final class FakeModerationFacades {
         }
 
         @Override
+        public Optional<CertificateEvidence> reassessCertificateRisk(int certificateId) {
+            return Optional.empty();
+        }
+
+        @Override
         public Optional<CertificateReviewView> getCertificateForReview(int certificateId) {
             return Optional.empty();
         }

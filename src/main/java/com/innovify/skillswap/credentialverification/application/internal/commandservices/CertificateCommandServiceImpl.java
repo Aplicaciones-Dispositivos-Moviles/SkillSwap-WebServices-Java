@@ -4,6 +4,7 @@ import com.innovify.skillswap.credentialverification.application.commandservices
 import com.innovify.skillswap.credentialverification.application.internal.outboundservices.FileStorageService;
 import com.innovify.skillswap.credentialverification.domain.model.CredentialVerificationError;
 import com.innovify.skillswap.credentialverification.domain.model.aggregates.Certificate;
+import com.innovify.skillswap.credentialverification.domain.model.commands.ReassessCertificateRiskCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateDisputeCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateReviewCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.StartCertificateReviewCommand;
@@ -11,6 +12,7 @@ import com.innovify.skillswap.credentialverification.domain.model.commands.Uploa
 import com.innovify.skillswap.credentialverification.domain.model.events.CertificateFlaggedSuspicious;
 import com.innovify.skillswap.credentialverification.domain.model.events.CertificateVerificationResolved;
 import com.innovify.skillswap.credentialverification.domain.model.events.CertificateVerified;
+import com.innovify.skillswap.credentialverification.domain.model.valueobjects.RiskAssessment;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationStatus;
 import com.innovify.skillswap.credentialverification.domain.repositories.CertificateRepository;
 import com.innovify.skillswap.credentialverification.domain.services.CertificateRiskScorer;
@@ -122,32 +124,12 @@ public class CertificateCommandServiceImpl implements CertificateCommandService 
                             command.verificationCode(), command.verificationUrl(), command.qrPayload(),
                             command.ocrText());
 
-            // The aggregate normalizes the number and the code, so duplicates are looked up with its values.
-            boolean duplicateNumber = certificate.getCertificateNumber() != null
-                    && certificateRepository.existsByCertificateNumberExcludingOwner(
-                    command.ownerId(), certificate.getCertificateNumber());
-            boolean duplicateCode = certificate.getVerificationCode() != null
-                    && certificateRepository.existsByVerificationCodeExcludingOwner(
-                    command.ownerId(), certificate.getVerificationCode());
-            boolean duplicateFile = certificateRepository.existsByFileHashExcludingOwner(
-                    command.ownerId(), fileHash);
-
-            if (holderDiffersFromOwner(certificate, command.ownerId())) {
+            RiskEvaluation risk = evaluateRisk(certificate);
+            if (risk.holderNameMismatch()) {
                 certificate.flagHolderNameMismatch();
             }
-
-            LocalDate today = LocalDate.now(ZoneOffset.UTC);
-            boolean ocrInconsistencies = certificate.hasOcrInconsistencies(today);
-            certificate.assessRisk(riskScorer.calculateRisk(duplicateNumber, duplicateCode, duplicateFile,
-                    ocrInconsistencies, certificate.hasHolderNameMismatch()));
-
-            Certificate saved = certificateRepository.save(certificate);
-            if (saved.getStatus() == VerificationStatus.SUSPICIOUS) {
-                eventPublisher.publish(new CertificateFlaggedSuspicious(saved.getId(), saved.getOwnerId(),
-                        suspicionReasons(duplicateFile, duplicateNumber, duplicateCode,
-                                saved.hasHolderNameMismatch(), ocrInconsistencies)));
-            }
-            return Result.success(saved);
+            certificate.assessRisk(risk.assessment());
+            return Result.success(saveAndFlagIfSuspicious(certificate, risk));
         } catch (RuntimeException exception) {
             log.error("Could not register the certificate of user {}", command.ownerId(), exception);
             deleteQuietly(storageReference);
@@ -194,6 +176,61 @@ public class CertificateCommandServiceImpl implements CertificateCommandService 
                     resolved.getVerifiedAt()));
         }
         return Result.success(resolved);
+    }
+
+    @Override
+    public Result<Certificate> handle(ReassessCertificateRiskCommand command) {
+        var found = certificateRepository.findById(command.certificateId());
+        if (found.isEmpty()) {
+            return failure(CredentialVerificationError.CERTIFICATE_NOT_FOUND);
+        }
+        Certificate certificate = found.get();
+        if (!certificate.needsRiskReassessment()) {
+            return Result.success(certificate);
+        }
+        try {
+            RiskEvaluation risk = evaluateRisk(certificate);
+            certificate.reassessRisk(risk.assessment(), risk.holderNameMismatch());
+            return Result.success(saveAndFlagIfSuspicious(certificate, risk));
+        } catch (RuntimeException exception) {
+            log.error("Could not reassess the risk of the certificate {}", command.certificateId(), exception);
+            return failure(toError(exception));
+        }
+    }
+
+    /** The signals of a certificate and the risk they add up to, the same for a new and for a reassessed one. */
+    private record RiskEvaluation(RiskAssessment assessment, boolean duplicateNumber, boolean duplicateCode,
+                                  boolean duplicateFile, boolean ocrInconsistencies, boolean holderNameMismatch) {
+    }
+
+    private RiskEvaluation evaluateRisk(Certificate certificate) {
+        int ownerId = certificate.getOwnerId();
+        // The aggregate normalizes the number and the code, so duplicates are looked up with its values.
+        boolean duplicateNumber = certificate.getCertificateNumber() != null
+                && certificateRepository.existsByCertificateNumberExcludingOwner(
+                ownerId, certificate.getCertificateNumber());
+        boolean duplicateCode = certificate.getVerificationCode() != null
+                && certificateRepository.existsByVerificationCodeExcludingOwner(
+                ownerId, certificate.getVerificationCode());
+        boolean duplicateFile = certificateRepository.existsByFileHashExcludingOwner(
+                ownerId, certificate.getFileHash());
+        boolean holderNameMismatch = certificate.hasHolderNameMismatch()
+                || holderDiffersFromOwner(certificate, ownerId);
+        boolean ocrInconsistencies = certificate.hasOcrInconsistencies(LocalDate.now(ZoneOffset.UTC));
+        RiskAssessment assessment = riskScorer.calculateRisk(duplicateNumber, duplicateCode, duplicateFile,
+                ocrInconsistencies, holderNameMismatch);
+        return new RiskEvaluation(assessment, duplicateNumber, duplicateCode, duplicateFile, ocrInconsistencies,
+                holderNameMismatch);
+    }
+
+    private Certificate saveAndFlagIfSuspicious(Certificate certificate, RiskEvaluation risk) {
+        Certificate saved = certificateRepository.save(certificate);
+        if (saved.getStatus() == VerificationStatus.SUSPICIOUS) {
+            eventPublisher.publish(new CertificateFlaggedSuspicious(saved.getId(), saved.getOwnerId(),
+                    suspicionReasons(risk.duplicateFile(), risk.duplicateNumber(), risk.duplicateCode(),
+                            saved.hasHolderNameMismatch(), risk.ocrInconsistencies())));
+        }
+        return saved;
     }
 
     @Override

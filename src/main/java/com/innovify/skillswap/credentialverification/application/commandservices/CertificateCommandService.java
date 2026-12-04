@@ -1,6 +1,7 @@
 package com.innovify.skillswap.credentialverification.application.commandservices;
 
 import com.innovify.skillswap.credentialverification.domain.model.aggregates.Certificate;
+import com.innovify.skillswap.credentialverification.domain.model.commands.ReassessCertificateRiskCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateDisputeCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateReviewCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.StartCertificateReviewCommand;
@@ -25,6 +26,12 @@ public interface CertificateCommandService {
      * {@code INVALID_STATUS_TRANSITION} for any other certificate.
      */
     Result<Certificate> handle(StartCertificateReviewCommand command);
+
+    /**
+     * Calculates again the risk of a certificate stored Unverified before risk routing (R4) and routes it like a new
+     * one. A certificate that does not need it is returned unchanged.
+     */
+    Result<Certificate> handle(ReassessCertificateRiskCommand command);
 
     /**
      * Applies the decision of the verifier of the case of a medium-risk certificate (R4): Verified or Rejected. The

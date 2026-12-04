@@ -238,6 +238,12 @@ public class LearningPathCommandServiceImpl implements LearningPathCommandServic
             if (certificate.get().ownerId() != command.studentId()) {
                 return failures.failure(LearningPathError.NOT_CERTIFICATE_OWNER);
             }
+            // R4: a certificate stored Unverified before risk routing is scored again with today's data, so it
+            // follows the same rules as a new one (low risk Verified, medium risk a case, high risk Suspicious).
+            certificate = credentialContextFacade.reassessCertificateRisk(command.certificateId());
+            if (certificate.isEmpty()) {
+                return failures.failure(LearningPathError.CERTIFICATE_NOT_FOUND);
+            }
             if (certificate.get().underReview()) {
                 return failures.failure(LearningPathError.CERTIFICATE_UNDER_REVIEW);
             }

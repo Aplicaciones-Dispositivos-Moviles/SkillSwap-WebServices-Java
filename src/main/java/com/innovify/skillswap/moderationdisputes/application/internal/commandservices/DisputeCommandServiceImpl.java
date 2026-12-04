@@ -10,6 +10,7 @@ import com.innovify.skillswap.moderationdisputes.domain.model.aggregates.Dispute
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.AssignPendingDisputesCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.EscalateCertificateReviewCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.ResolveDisputeCommand;
+import com.innovify.skillswap.moderationdisputes.domain.model.events.DisputeAssigned;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeOutcome;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeSourceType;
 import com.innovify.skillswap.moderationdisputes.domain.repositories.DisputeRepository;
@@ -19,6 +20,7 @@ import com.innovify.skillswap.moderationdisputes.domain.services.ReviewerCandida
 import com.innovify.skillswap.moderationdisputes.domain.services.ReviewerChoice;
 import com.innovify.skillswap.reputation.application.acl.ReputationContextFacade;
 import com.innovify.skillswap.shared.application.Result;
+import com.innovify.skillswap.shared.domain.events.DomainEventPublisher;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +39,8 @@ import org.springframework.transaction.support.TransactionOperations;
  * never change it at once, and resolving a certificate review changes the certificate in the same transaction.
  *
  * <p>The reviewer is chosen among the available verifiers of Assessment &amp; Peer Review; who is a Verificador
- * senior is asked to Reputation. Their workload counts their open verification cases and pending disputes.
+ * senior is asked to Reputation. Their workload counts their open verification cases and pending disputes. Each
+ * assignment is announced with {@link DisputeAssigned}, so the reviewer gets a push notification.
  */
 public class DisputeCommandServiceImpl implements DisputeCommandService {
 
@@ -50,6 +53,7 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
     private final ReputationContextFacade reputationFacade;
     private final CredentialContextFacade credentialFacade;
     private final TransactionOperations transactions;
+    private final DomainEventPublisher eventPublisher;
     private final ModerationDisputesFailures failures;
 
     public DisputeCommandServiceImpl(DisputeRepository disputeRepository,
@@ -59,6 +63,7 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
                                      ReputationContextFacade reputationFacade,
                                      CredentialContextFacade credentialFacade,
                                      TransactionOperations transactions,
+                                     DomainEventPublisher eventPublisher,
                                      MessageSource messageSource) {
         this.disputeRepository = disputeRepository;
         this.resolutionValidator = resolutionValidator;
@@ -67,6 +72,7 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
         this.reputationFacade = reputationFacade;
         this.credentialFacade = credentialFacade;
         this.transactions = transactions;
+        this.eventPublisher = eventPublisher;
         this.failures = new ModerationDisputesFailures(messageSource);
     }
 
@@ -81,8 +87,12 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
 
             Dispute opened = Dispute.certificateReview(command.certificateId(), command.ownerId(), command.reasons());
             Dispute saved = transactions.execute(status -> {
-                tryAssign(opened);
-                return disputeRepository.save(opened);
+                boolean assigned = tryAssign(opened);
+                Dispute stored = disputeRepository.save(opened);
+                if (assigned) {
+                    announceAssignment(stored);
+                }
+                return stored;
             });
             log.info("The suspicious certificate {} was escalated as dispute {} (reviewer {}, senior {})",
                     command.certificateId(), saved.getId(), saved.getAssignedVerifierUserId(),
@@ -159,7 +169,7 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
                     if (dispute == null || !dispute.isPending() || dispute.hasReviewer() || !tryAssign(dispute)) {
                         return false;
                     }
-                    disputeRepository.save(dispute);
+                    announceAssignment(disputeRepository.save(dispute));
                     return true;
                 });
                 if (Boolean.TRUE.equals(done)) {
@@ -204,6 +214,15 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
             case NOT_FOUND, FAILED -> throw new IllegalStateException(
                     "The certificate %d could not be resolved: %s".formatted(dispute.getSourceReferenceId(), outcome));
         }
+    }
+
+    /**
+     * Tells the reviewer of the stored dispute that it is theirs. Inside the transaction the publisher runs the
+     * handlers after the commit, so nothing is announced when it rolls back.
+     */
+    private void announceAssignment(Dispute stored) {
+        eventPublisher.publish(new DisputeAssigned(stored.getId(), stored.getAssignedVerifierUserId(),
+                stored.getSourceType()));
     }
 
     /**

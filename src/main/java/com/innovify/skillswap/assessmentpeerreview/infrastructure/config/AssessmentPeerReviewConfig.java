@@ -6,10 +6,12 @@ import com.innovify.skillswap.assessmentpeerreview.application.eventhandlers.Not
 import com.innovify.skillswap.assessmentpeerreview.application.eventhandlers.NotifyFinalDemonstrationReviewedEventHandler;
 import com.innovify.skillswap.assessmentpeerreview.application.eventhandlers.NotifyMiniProjectApprovedEventHandler;
 import com.innovify.skillswap.assessmentpeerreview.application.eventhandlers.NotifyMiniProjectEscalatedEventHandler;
+import com.innovify.skillswap.assessmentpeerreview.application.eventhandlers.NotifyVerificationCaseAssignedEventHandler;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.FinalDemonstrationReviewed;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.MiniProjectApprovedByAi;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.MiniProjectEscalatedByAi;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.MiniProjectSubmitted;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseAssigned;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseResolved;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.MiniProjectSubmissionRepository;
 import com.innovify.skillswap.assessmentpeerreview.domain.services.DefaultVerifierMatcher;
@@ -107,6 +109,13 @@ public class AssessmentPeerReviewConfig {
     public DomainEventHandler<FinalDemonstrationReviewed> notifyFinalDemonstrationReviewedEventHandler(
             UserNotificationsContextFacade notifications, MessageSource messageSource) {
         return new NotifyFinalDemonstrationReviewedEventHandler(notifications, messageSource);
+    }
+
+    /** Push notification to the verifier when a verification case is assigned or reassigned to them. */
+    @Bean
+    public DomainEventHandler<VerificationCaseAssigned> notifyVerificationCaseAssignedEventHandler(
+            UserNotificationsContextFacade notifications, MessageSource messageSource) {
+        return new NotifyVerificationCaseAssignedEventHandler(notifications, messageSource);
     }
 
     /** Retries the evaluations that a restart interrupted, once the application is ready. */

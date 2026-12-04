@@ -196,8 +196,12 @@ public class VerificationCaseCommandServiceImpl implements VerificationCaseComma
             }
 
             verificationCase.appeal();
-            assignmentService.tryAssign(verificationCase);
-            return Result.success(caseRepository.save(verificationCase));
+            boolean assigned = assignmentService.tryAssign(verificationCase);
+            VerificationCase saved = caseRepository.save(verificationCase);
+            if (assigned) {
+                assignmentService.announceAssignment(saved);
+            }
+            return Result.success(saved);
         } catch (RuntimeException exception) {
             log.error("Could not appeal the case {}", command.caseId(), exception);
             return failures.failure(AssessmentPeerReviewFailures.toError(exception));
@@ -228,6 +232,9 @@ public class VerificationCaseCommandServiceImpl implements VerificationCaseComma
                             deadlineResolver.forStudent(verificationCase.getStudentId()), now);
                 }
                 VerificationCase stored = caseRepository.save(verificationCase);
+                if (replacement.isPresent()) {
+                    assignmentService.announceAssignment(stored);
+                }
                 VerificationCaseDeadlineMissed breach = newBreach
                         ? new VerificationCaseDeadlineMissed(stored.getId(), verifierWhoMissedIt,
                                 stored.getStudentId(), missedDueAt, replacement.orElse(null))

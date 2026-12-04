@@ -23,6 +23,7 @@ import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.SubmitM
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.MiniProjectApprovedByAi;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.MiniProjectEscalatedByAi;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.MiniProjectSubmitted;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseAssigned;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseStatus;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.EvaluationStatus;
@@ -57,6 +58,8 @@ class MiniProjectSubmissionCommandServiceImplTest {
 
     private FakeMiniProjectSubmissionRepository submissions = new FakeMiniProjectSubmissionRepository();
     private final FakeVerificationCaseRepository cases = new FakeVerificationCaseRepository();
+    /** The assignments announced to the verifiers, kept apart from the events of the service under test. */
+    private final FakeDomainEventPublisher assignments = new FakeDomainEventPublisher();
     private final FakeLearningPathContextFacade learningPath = new FakeLearningPathContextFacade();
     private final FakeDomainEventPublisher events = new FakeDomainEventPublisher();
     private final FakeVerifierProfileRepository profiles = new FakeVerifierProfileRepository();
@@ -82,7 +85,7 @@ class MiniProjectSubmissionCommandServiceImplTest {
             }
         };
         return new MiniProjectSubmissionCommandServiceImpl(submissions, cases, learningPath,
-                new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher()), plans,
+                new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher(), assignments), plans,
                 new ReviewDeadlineResolver(policies, plans), ai, events, counting, TestMessages.source());
     }
 
@@ -663,5 +666,21 @@ class MiniProjectSubmissionCommandServiceImplTest {
         assertThat(result.value().submission().getEvaluationStatus())
                 .isEqualTo(EvaluationStatus.ESCALATION_LIMIT_REACHED);
         assertThat(escalations()).isEmpty();
+    }
+
+    // ---------- Push notification to the verifier (S6) ----------
+
+    @Test
+    void evaluate_whenAVerifierTakesTheCase_announcesItToTheVerifierAndStillTellsTheStudent() {
+        profiles.save(new VerifierProfile(2, "http-basics"));
+
+        Result<MiniProjectEvaluationOutcome> result = deliverAndEvaluate();
+
+        VerificationCase opened = result.value().verificationCase();
+        assertThat(assignments.published()).containsExactly(new VerificationCaseAssigned(opened.getId(), 2,
+                "http-basics", CaseType.MINI_PROJECT, opened.getReviewDueAt()));
+        // The student notification keeps its event and data.
+        assertThat(escalations()).containsExactly(new MiniProjectEscalatedByAi(
+                result.value().submission().getId(), STUDENT_ID, NODE_ID, "http-basics", opened.getId()));
     }
 }

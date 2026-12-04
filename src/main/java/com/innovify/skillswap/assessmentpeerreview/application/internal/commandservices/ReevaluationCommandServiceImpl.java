@@ -144,8 +144,11 @@ public class ReevaluationCommandServiceImpl implements ReevaluationCommandServic
             throw new CaseChangedException();
         }
         locked.reopenForReevaluation(deadlineResolver.forStudent(locked.getStudentId()));
-        assignmentService.tryAssign(locked);
-        caseRepository.save(locked);
+        boolean assigned = assignmentService.tryAssign(locked);
+        VerificationCase saved = caseRepository.save(locked);
+        if (assigned) {
+            assignmentService.announceAssignment(saved);
+        }
     }
 
     /** Thrown inside the transaction when Learning Path Engine does not reopen the node, so nothing is saved. */

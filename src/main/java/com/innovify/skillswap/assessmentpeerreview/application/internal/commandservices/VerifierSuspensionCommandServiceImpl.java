@@ -153,10 +153,12 @@ public class VerifierSuspensionCommandServiceImpl implements VerifierSuspensionC
 
             VerificationCase verificationCase = locked.get().releaseFromSuspendedVerifier(now);
             released++;
-            if (assignmentService.tryAssign(verificationCase)) {
+            boolean assigned = assignmentService.tryAssign(verificationCase);
+            VerificationCase saved = caseRepository.save(verificationCase);
+            if (assigned) {
+                assignmentService.announceAssignment(saved);
                 reassigned++;
             }
-            caseRepository.save(verificationCase);
         }
         return new SuspensionOutcome(suspended, released, reassigned);
     }

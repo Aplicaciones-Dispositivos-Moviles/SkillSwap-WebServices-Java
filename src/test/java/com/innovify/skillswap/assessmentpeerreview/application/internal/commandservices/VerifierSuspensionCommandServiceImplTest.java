@@ -2,6 +2,7 @@ package com.innovify.skillswap.assessmentpeerreview.application.internal.command
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeDomainEventPublisher;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerificationCaseRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerifierProfileRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.TestMessages;
@@ -11,6 +12,7 @@ import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.Verif
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ReinstateVerifierCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.SuspendVerifierCommand;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseAssigned;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseStatus;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
@@ -42,6 +44,8 @@ class VerifierSuspensionCommandServiceImplTest {
 
     private final FakeVerifierProfileRepository profiles = new FakeVerifierProfileRepository();
     private final FakeVerificationCaseRepository cases = new FakeVerificationCaseRepository();
+    /** The assignments announced to the verifiers, kept apart from the events of the service under test. */
+    private final FakeDomainEventPublisher assignments = new FakeDomainEventPublisher();
     private final Set<Integer> seniors = new HashSet<>();
     private final Map<Integer, Integer> reliabilities = new HashMap<>();
     private VerifierSuspensionCommandServiceImpl service;
@@ -68,7 +72,7 @@ class VerifierSuspensionCommandServiceImplTest {
             }
         };
         service = new VerifierSuspensionCommandServiceImpl(profiles, cases,
-                new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher()), reputation,
+                new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher(), assignments), reputation,
                 TransactionOperations.withoutTransaction(), TestMessages.source());
         // The senior is enabled for another skill, so they never take the cases of these tests.
         profiles.save(new VerifierProfile(SENIOR, "other-skill"));
@@ -260,5 +264,18 @@ class VerifierSuspensionCommandServiceImplTest {
         assertThat(service.handle(new ReinstateVerifierCommand(WEAK, WEAK)).error())
                 .isEqualTo(AssessmentPeerReviewError.NOT_SENIOR_VERIFIER);
         assertThat(profiles.findByUserId(WEAK).orElseThrow().isSuspended()).isTrue();
+    }
+
+    // ---------- Push notification to the verifier (S6) ----------
+
+    @Test
+    void suspend_announcesEachTakenBackCaseToItsNewVerifierOnly() {
+        profiles.save(new VerifierProfile(OTHER, SKILL));
+        VerificationCase moved = assignedTo(WEAK);
+
+        service.handle(new SuspendVerifierCommand(SENIOR, WEAK, "Low"));
+
+        assertThat(assignments.published()).containsExactly(new VerificationCaseAssigned(moved.getId(), OTHER,
+                SKILL, moved.getCaseType(), moved.getReviewDueAt()));
     }
 }

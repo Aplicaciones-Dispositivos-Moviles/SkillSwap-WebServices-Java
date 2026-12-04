@@ -18,6 +18,7 @@ import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.Verif
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.SubmitAssessmentAttemptCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.AssessmentAttemptPassed;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseAssigned;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseStatus;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
@@ -48,6 +49,8 @@ class AssessmentAttemptCommandServiceImplTest {
 
     private final FakeAssessmentAttemptRepository attempts = new FakeAssessmentAttemptRepository();
     private final FakeVerificationCaseRepository cases = new FakeVerificationCaseRepository();
+    /** The assignments announced to the verifiers, kept apart from the events of the service under test. */
+    private final FakeDomainEventPublisher assignments = new FakeDomainEventPublisher();
     private final FakeVerifierProfileRepository profiles = new FakeVerifierProfileRepository();
     private final FakeLearningPathContextFacade learningPath = new FakeLearningPathContextFacade();
     private final FakeDomainEventPublisher events = new FakeDomainEventPublisher();
@@ -69,7 +72,7 @@ class AssessmentAttemptCommandServiceImplTest {
         learningPath.addBlueprint();
         LocaleContextHolder.setLocale(Locale.US);
         service = new AssessmentAttemptCommandServiceImpl(attempts, cases, learningPath,
-                new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher()), plans,
+                new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher(), assignments), plans,
                 new ReviewDeadlineResolver(policies, plans), events, counting, TestMessages.source());
     }
 
@@ -428,5 +431,24 @@ class AssessmentAttemptCommandServiceImplTest {
 
         assertThat(outcome.value().verificationCase().getReviewDeadline()).isEqualTo(
                 com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDeadline.businessDays(2));
+    }
+
+    // ---------- Push notification to the verifier (S6) ----------
+
+    @Test
+    void submit_withFailingAnswers_announcesTheCaseToItsVerifier() {
+        profiles.save(new VerifierProfile(2, "http-basics"));
+
+        VerificationCase opened = submit(FAILING).value().verificationCase();
+
+        assertThat(assignments.published()).containsExactly(new VerificationCaseAssigned(opened.getId(), 2,
+                "http-basics", CaseType.QUIZ, opened.getReviewDueAt()));
+    }
+
+    @Test
+    void submit_withFailingAnswersAndNoVerifiers_announcesNothing() {
+        submit(FAILING);
+
+        assertThat(assignments.published()).isEmpty();
     }
 }

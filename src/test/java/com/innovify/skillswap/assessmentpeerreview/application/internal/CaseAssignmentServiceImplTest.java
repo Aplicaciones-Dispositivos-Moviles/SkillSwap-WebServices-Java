@@ -2,10 +2,12 @@ package com.innovify.skillswap.assessmentpeerreview.application.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeDomainEventPublisher;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerificationCaseRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerifierProfileRepository;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerificationCase;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseAssigned;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseStatus;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
@@ -18,9 +20,13 @@ class CaseAssignmentServiceImplTest {
     private static final String SKILL = "http-basics";
 
     private final FakeVerificationCaseRepository cases = new FakeVerificationCaseRepository();
+
+    /** The assignments announced to the verifiers, kept apart from the events of the service under test. */
+
+    private final FakeDomainEventPublisher assignments = new FakeDomainEventPublisher();
     private final FakeVerifierProfileRepository profiles = new FakeVerifierProfileRepository();
     private final CaseAssignmentServiceImpl service =
-            new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher());
+            new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher(), assignments);
 
     private void addVerifier(int userId, String skill, boolean available) {
         profiles.save(new VerifierProfile(userId, skill).setAvailability(available));
@@ -151,5 +157,33 @@ class CaseAssignmentServiceImplTest {
         addVerifier(3);
         assertThat(service.assignPending(List.of(SKILL))).isEqualTo(1);
         assertThat(verificationCase.getVerifierUserId()).isEqualTo(3);
+    }
+
+    // ---------- Push notification to the verifier (S6) ----------
+
+    @Test
+    void assignPending_announcesEachAssignedCaseToItsVerifier() {
+        addVerifier(2);
+        VerificationCase waiting = addCase(7, SKILL);
+        addCase(8, "sql-fundamentals");
+
+        service.assignPending(List.of(SKILL));
+
+        assertThat(assignments.published()).containsExactly(new VerificationCaseAssigned(waiting.getId(), 2, SKILL,
+                waiting.getCaseType(), waiting.getReviewDueAt()));
+    }
+
+    @Test
+    void tryAssign_announcesNothingUntilTheCallerSavesAndAnnouncesIt() {
+        addVerifier(2);
+        VerificationCase waiting = addCase(7, SKILL);
+
+        service.tryAssign(waiting);
+        assertThat(assignments.published()).isEmpty();
+
+        service.announceAssignment(cases.save(waiting));
+        assertThat(assignments.published()).singleElement()
+                .isEqualTo(new VerificationCaseAssigned(waiting.getId(), 2, SKILL, waiting.getCaseType(),
+                        waiting.getReviewDueAt()));
     }
 }

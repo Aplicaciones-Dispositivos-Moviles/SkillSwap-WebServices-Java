@@ -21,7 +21,7 @@ public final class ModerationDisputesActionResultAssembler {
             case DISPUTE_NOT_FOUND, CASE_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case NOT_A_VERIFIER, NOT_ASSIGNED_REVIEWER, NOT_CASE_OWNER -> HttpStatus.FORBIDDEN;
             case DISPUTE_ALREADY_RESOLVED, CERTIFICATE_NOT_SUSPICIOUS, OPERATION_CANCELLED, CASE_NOT_RESOLVED,
-                 CASE_ALREADY_REPORTED -> HttpStatus.CONFLICT;
+                 CASE_ALREADY_REPORTED, OWN_DECISION_NOT_REPORTABLE -> HttpStatus.CONFLICT;
             case DATABASE_ERROR, INTERNAL_SERVER_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
     }

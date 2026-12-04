@@ -314,6 +314,20 @@ class DisputeCommandServiceImplTest {
     }
 
     @Test
+    void report_ofADecisionOfTheStudentThemselves_isAConflictAndSavesNothing() {
+        verifiers.add(4, 0);
+        cases.add(new ReportableCaseView(CASE, STUDENT, STUDENT, true, "Rejected", "Wrong answers."));
+
+        var result = service.handle(new ReportVerifierDecisionCommand(CASE, STUDENT, "Offensive notes."));
+
+        assertThat(result.isFailure()).isTrue();
+        assertThat(result.error()).isEqualTo(ModerationDisputesError.OWN_DECISION_NOT_REPORTABLE);
+        assertThat(result.message()).isNotBlank().isNotEqualTo("OwnDecisionNotReportable");
+        assertThat(disputes.findBySource(DisputeSourceType.USER_REPORT, CASE)).isEmpty();
+        assertThat(cases.reported()).isEmpty();
+    }
+
+    @Test
     void resolve_sanctionedReport_publishesTheSanctionOfTheReportedVerifier() {
         verifiers.add(4, 0);
         Dispute dispute = report();

@@ -142,6 +142,10 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
             if (!reported.resolved() || reported.verifierUserId() == null) {
                 return failures.failure(ModerationDisputesError.CASE_NOT_RESOLVED);
             }
+            // The student was also the verifier of their own case: there is nobody else to report.
+            if (reported.verifierUserId() == command.studentId()) {
+                return failures.failure(ModerationDisputesError.OWN_DECISION_NOT_REPORTABLE);
+            }
             if (disputeRepository.findBySource(DisputeSourceType.USER_REPORT, command.caseId()).isPresent()) {
                 return failures.failure(ModerationDisputesError.CASE_ALREADY_REPORTED);
             }

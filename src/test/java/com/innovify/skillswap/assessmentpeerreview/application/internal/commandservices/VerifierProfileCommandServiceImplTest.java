@@ -2,6 +2,7 @@ package com.innovify.skillswap.assessmentpeerreview.application.internal.command
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeDomainEventPublisher;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeLearningPathContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerificationCaseRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerifierProfileRepository;
@@ -33,6 +34,8 @@ class VerifierProfileCommandServiceImplTest {
 
     private final FakeVerifierProfileRepository profiles = new FakeVerifierProfileRepository();
     private final FakeVerificationCaseRepository cases = new FakeVerificationCaseRepository();
+    /** The assignments announced to the verifiers, kept apart from the events of the service under test. */
+    private final FakeDomainEventPublisher assignments = new FakeDomainEventPublisher();
     private final FakeLearningPathContextFacade learningPath = new FakeLearningPathContextFacade();
     private VerifierProfileCommandServiceImpl service;
 
@@ -41,7 +44,7 @@ class VerifierProfileCommandServiceImplTest {
         learningPath.addCompletedSkill(2, SKILL);
         LocaleContextHolder.setLocale(Locale.US);
         service = new VerifierProfileCommandServiceImpl(profiles, learningPath,
-                new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher()),
+                new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher(), assignments),
                 TransactionOperations.withoutTransaction(), TestMessages.source());
     }
 

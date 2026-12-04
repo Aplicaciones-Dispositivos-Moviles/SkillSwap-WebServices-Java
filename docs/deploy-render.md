@@ -119,6 +119,17 @@ API for the apps:
   the reason when it is rejected) and the data `type=CertificateVerificationResolved`, `certificateId`, `status`.
   Without a token nothing is sent; the status is always available in `GET /api/v1/certificates/{id}`. A token that
   FCM reports as unregistered is forgotten.
+- The verifier app registers its token with the same endpoints. A verifier receives a notification in Spanish when
+  work is assigned to them, with exactly the data `type` and `id`:
+  - `VERIFICATION_CASE_ASSIGNED`, `id` = verification case id: a case is assigned on opening, on an appeal or a
+    reevaluation, when it is taken back from a suspended verifier, when a pending case finds a verifier, or when it
+    is reassigned after a missed deadline (only the new verifier is notified).
+  - `CERTIFICATE_REVIEW_ASSIGNED`, `id` = dispute id (the app opens `GET /api/v1/disputes/{id}/evidence`): a
+    suspicious certificate is escalated to its reviewer, at once or later by the pending assignment retry.
+  - `DISPUTE_ASSIGNED`, `id` = dispute id: any other dispute assigned to its reviewer.
+
+  The notification is sent after the assignment is committed; without a token, or when FCM fails, nothing is sent
+  and the assignment is unchanged (the work is still listed in the app).
 
 ## Monthly subscription (RevenueCat)
 

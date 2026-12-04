@@ -2,6 +2,7 @@ package com.innovify.skillswap.moderationdisputes.application.internal.commandse
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeDomainEventPublisher;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.TestMessages;
 import com.innovify.skillswap.credentialverification.application.acl.CertificateReviewOutcome;
 import com.innovify.skillswap.moderationdisputes.application.fakes.FakeDisputeRepository;
@@ -11,7 +12,9 @@ import com.innovify.skillswap.moderationdisputes.domain.model.aggregates.Dispute
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.AssignPendingDisputesCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.EscalateCertificateReviewCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.ResolveDisputeCommand;
+import com.innovify.skillswap.moderationdisputes.domain.model.events.DisputeAssigned;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeOutcome;
+import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeSourceType;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeStatus;
 import com.innovify.skillswap.moderationdisputes.domain.services.DisputeResolutionValidator;
 import com.innovify.skillswap.moderationdisputes.domain.services.DisputeReviewerSelector;
@@ -32,6 +35,7 @@ class DisputeCommandServiceImplTest {
     private final FakeModerationFacades.Verifiers verifiers = new FakeModerationFacades.Verifiers();
     private final FakeModerationFacades.Reputation reputation = new FakeModerationFacades.Reputation();
     private final FakeModerationFacades.Credentials credentials = new FakeModerationFacades.Credentials();
+    private final FakeDomainEventPublisher events = new FakeDomainEventPublisher();
     private DisputeCommandServiceImpl service;
 
     @BeforeEach
@@ -39,7 +43,7 @@ class DisputeCommandServiceImplTest {
         LocaleContextHolder.setLocale(Locale.US);
         service = new DisputeCommandServiceImpl(disputes, new DisputeResolutionValidator(),
                 new DisputeReviewerSelector(), verifiers, reputation, credentials,
-                TransactionOperations.withoutTransaction(), TestMessages.source());
+                TransactionOperations.withoutTransaction(), events, TestMessages.source());
     }
 
     @AfterEach
@@ -201,5 +205,53 @@ class DisputeCommandServiceImplTest {
 
     private static void assertError(Enum<?> actual, ModerationDisputesError expected) {
         assertThat(actual).isEqualTo(expected);
+    }
+
+    // ---------- Push notification to the reviewer (S6) ----------
+
+    @Test
+    void escalate_announcesTheCertificateReviewToItsReviewer() {
+        verifiers.add(4, 1);
+        reputation.senior(4);
+
+        Dispute dispute = escalate();
+
+        assertThat(events.published()).containsExactly(
+                new DisputeAssigned(dispute.getId(), 4, DisputeSourceType.CERTIFICATE_REVIEW));
+    }
+
+    @Test
+    void escalate_withNobodyAvailableOrAgain_announcesNothingMore() {
+        escalate();
+        assertThat(events.published()).isEmpty();
+
+        verifiers.add(4, 0);
+        escalate();
+        assertThat(events.published()).isEmpty();
+    }
+
+    @Test
+    void assignPending_announcesEachDisputeToTheReviewerWhoTookIt() {
+        Dispute waiting = escalate();
+        verifiers.add(9, 0);
+
+        service.handle(new AssignPendingDisputesCommand());
+        service.handle(new AssignPendingDisputesCommand());
+
+        assertThat(events.published()).containsExactly(
+                new DisputeAssigned(waiting.getId(), 9, DisputeSourceType.CERTIFICATE_REVIEW));
+    }
+
+    @Test
+    void resolve_announcesNoAssignment() {
+        verifiers.add(4, 0);
+        Dispute dispute = escalate();
+        events.published().clear();
+
+        var result = service.handle(new ResolveDisputeCommand(dispute.getId(), 4, DisputeOutcome.UPHELD,
+                "Looks legitimate."));
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(events.published()).isEmpty();
     }
 }

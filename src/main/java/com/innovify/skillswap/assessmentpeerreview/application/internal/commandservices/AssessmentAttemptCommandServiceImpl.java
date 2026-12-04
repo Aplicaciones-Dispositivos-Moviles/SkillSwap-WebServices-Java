@@ -140,8 +140,12 @@ public class AssessmentAttemptCommandServiceImpl implements AssessmentAttemptCom
                 // deadline is the one a senior defined for the plan, or the one of the plan.
                 VerificationCase opened = new VerificationCase(attempt.getId(), command.studentId(),
                         blueprint.pathNodeId(), blueprint.skillTag(), CaseType.QUIZ, deadlineResolver.forPlan(limits));
-                caseAssignmentService.tryAssign(opened);
-                return new SubmitAssessmentAttemptOutcome(attempt, caseRepository.save(opened), null, weakSubTopic);
+                boolean assigned = caseAssignmentService.tryAssign(opened);
+                VerificationCase saved = caseRepository.save(opened);
+                if (assigned) {
+                    caseAssignmentService.announceAssignment(saved);
+                }
+                return new SubmitAssessmentAttemptOutcome(attempt, saved, null, weakSubTopic);
             });
 
             if (outcome.attempt().isPassed()) {

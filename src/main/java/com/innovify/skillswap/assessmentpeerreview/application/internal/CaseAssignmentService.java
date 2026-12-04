@@ -15,7 +15,7 @@ public interface CaseAssignmentService {
 
     /**
      * Assigns, oldest first, the pending cases of the given skills that now have a verifier. Each assigned
-     * case is saved.
+     * case is saved and announced (see {@link #announceAssignment}).
      *
      * @return the number of cases assigned
      */
@@ -26,4 +26,11 @@ public interface CaseAssignmentService {
      * student, its current verifier, nor the one who resolved it before an appeal. Nothing is changed.
      */
     Optional<Integer> findReplacementVerifier(VerificationCase verificationCase);
+
+    /**
+     * Announces that the stored case was just given to its current verifier, so they are notified once the
+     * transaction commits. The caller invokes it after saving a case it assigned or reassigned; a case without a
+     * verifier announces nothing.
+     */
+    void announceAssignment(VerificationCase stored);
 }

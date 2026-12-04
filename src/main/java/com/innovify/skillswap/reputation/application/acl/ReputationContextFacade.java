@@ -6,7 +6,8 @@ import java.util.Set;
 
 /**
  * Anti-corruption facade through which other bounded contexts (Assessment &amp; Peer Review, Moderation &amp;
- * Disputes) ask who is a Verificador senior, without depending on the reliability aggregate.
+ * Disputes) ask who is a Verificador senior, and Moderation &amp; Disputes sanctions a verifier, without depending on
+ * the reliability aggregate.
  */
 public interface ReputationContextFacade {
 
@@ -21,4 +22,11 @@ public interface ReputationContextFacade {
 
     /** Which of those users are Verificadores senior right now. */
     Set<Integer> findSeniorVerifiers(Collection<Integer> userIds);
+
+    /**
+     * Records one sanction (R3) on the reliability of the verifier, which drops 25 points, and syncs their rating. It
+     * joins the transaction of the caller, so the sanction is saved together with the decision that applies it, and
+     * it throws when it cannot be saved, so that decision is rolled back as well.
+     */
+    void applySanction(int verifierUserId);
 }

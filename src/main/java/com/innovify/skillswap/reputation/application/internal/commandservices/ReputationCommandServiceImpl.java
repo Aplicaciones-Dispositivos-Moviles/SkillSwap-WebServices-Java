@@ -4,7 +4,6 @@ import com.innovify.skillswap.reputation.application.commandservices.ReputationC
 import com.innovify.skillswap.reputation.domain.model.ReputationError;
 import com.innovify.skillswap.reputation.domain.model.aggregates.StudentEmployabilityScore;
 import com.innovify.skillswap.reputation.domain.model.aggregates.VerifierReliability;
-import com.innovify.skillswap.reputation.domain.model.commands.ApplySanctionCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordAutomaticApprovalCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordCaseResolutionCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordMissedDeadlineCommand;
@@ -118,23 +117,6 @@ public class ReputationCommandServiceImpl implements ReputationCommandService {
         } catch (RuntimeException exception) {
             log.error("Could not record the missed deadline of the verifier {}", command.verifierUserId(),
                     exception);
-            return failures.failure(ReputationFailures.toError(exception));
-        }
-    }
-
-    @Override
-    public Result<VerifierReliability> handle(ApplySanctionCommand command) {
-        try {
-            VerifierReliability reliability = reliabilityRepository.findByVerifierUserId(command.verifierUserId())
-                    .orElseGet(() -> new VerifierReliability(command.verifierUserId()));
-            reliability.applySanction(reliabilityCalculator);
-
-            VerifierReliability saved = transactions.execute(status -> reliabilityRepository.save(reliability));
-
-            syncRating(saved);
-            return Result.success(saved);
-        } catch (RuntimeException exception) {
-            log.error("Could not apply the sanction to the verifier {}", command.verifierUserId(), exception);
             return failures.failure(ReputationFailures.toError(exception));
         }
     }

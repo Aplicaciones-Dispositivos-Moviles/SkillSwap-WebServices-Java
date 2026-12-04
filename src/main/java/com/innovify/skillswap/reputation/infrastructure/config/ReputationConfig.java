@@ -10,11 +10,9 @@ import com.innovify.skillswap.credentialverification.application.acl.CredentialC
 import com.innovify.skillswap.iam.application.acl.IamContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.LearningPathContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.SkillCatalogContextFacade;
-import com.innovify.skillswap.moderationdisputes.domain.model.events.VerifierSanctioned;
 import com.innovify.skillswap.reputation.application.acl.ReputationContextFacade;
 import com.innovify.skillswap.reputation.application.acl.ReputationContextFacadeImpl;
 import com.innovify.skillswap.reputation.application.commandservices.ReputationCommandService;
-import com.innovify.skillswap.reputation.application.eventhandlers.ApplySanctionEventHandler;
 import com.innovify.skillswap.reputation.application.eventhandlers.RecordAutomaticApprovalEventHandler;
 import com.innovify.skillswap.reputation.application.eventhandlers.RecordCaseResolutionEventHandler;
 import com.innovify.skillswap.reputation.application.eventhandlers.RecordMiniProjectApprovalEventHandler;
@@ -104,8 +102,9 @@ public class ReputationConfig {
 
     @Bean
     public ReputationContextFacade reputationContextFacade(VerifierReliabilityRepository repository,
-                                                           VerifierProfileContextFacade verifierProfileFacade) {
-        return new ReputationContextFacadeImpl(repository, verifierProfileFacade);
+                                                           VerifierProfileContextFacade verifierProfileFacade,
+                                                           VerifierReliabilityCalculator calculator) {
+        return new ReputationContextFacadeImpl(repository, verifierProfileFacade, calculator);
     }
 
     @Bean
@@ -124,11 +123,6 @@ public class ReputationConfig {
     public DomainEventHandler<VerificationCaseResolved> recordCaseResolutionEventHandler(
             ReputationCommandService commandService) {
         return new RecordCaseResolutionEventHandler(commandService);
-    }
-
-    @Bean
-    public DomainEventHandler<VerifierSanctioned> applySanctionEventHandler(ReputationCommandService commandService) {
-        return new ApplySanctionEventHandler(commandService);
     }
 
     @Bean

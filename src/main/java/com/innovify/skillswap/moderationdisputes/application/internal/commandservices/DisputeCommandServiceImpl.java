@@ -14,7 +14,6 @@ import com.innovify.skillswap.moderationdisputes.domain.model.commands.EscalateC
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.ReportVerifierDecisionCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.ResolveDisputeCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.events.DisputeAssigned;
-import com.innovify.skillswap.moderationdisputes.domain.model.events.VerifierSanctioned;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeOutcome;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeSourceType;
 import com.innovify.skillswap.moderationdisputes.domain.repositories.DisputeRepository;
@@ -40,7 +39,8 @@ import org.springframework.transaction.support.TransactionOperations;
  * Dispute command service. Not {@code @Transactional}: each change runs in the given {@link TransactionOperations},
  * which must start a new transaction because the escalations come from event handlers that may run after the commit
  * of the transaction that raised the event. A dispute is locked before it is assigned or resolved, so two requests
- * never change it at once, and resolving a certificate review changes the certificate in the same transaction.
+ * never change it at once. Resolving a certificate review changes the certificate, and sanctioning a verifier after
+ * a report records the sanction in Reputation, in the same transaction.
  *
  * <p>The reviewer is chosen among the available verifiers of Assessment &amp; Peer Review; who is a Verificador
  * senior is asked to Reputation. Their workload counts their open verification cases and pending disputes. Each
@@ -218,8 +218,9 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
                     applyToCertificate(stored);
                 }
                 if (stored.isUserReport() && stored.getOutcome() == DisputeOutcome.SANCTIONED) {
-                    // Published inside the transaction, so Reputation applies it only once the dispute is saved.
-                    eventPublisher.publish(new VerifierSanctioned(stored.getId(), stored.getRespondentUserId()));
+                    // In the same transaction: when the sanction cannot be saved the dispute stays pending, so the
+                    // senior sees the failure and can resolve it again; it is never resolved without its sanction.
+                    reputationFacade.applySanction(stored.getRespondentUserId());
                 }
                 return stored;
             });

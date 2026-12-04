@@ -13,7 +13,8 @@ class ReputationContextFacadeImplTest {
 
     private final FakeVerifierReliabilityRepository reliabilities = new FakeVerifierReliabilityRepository();
     private final FakeVerifierProfileContextFacade profiles = new FakeVerifierProfileContextFacade();
-    private final ReputationContextFacadeImpl facade = new ReputationContextFacadeImpl(reliabilities, profiles);
+    private final ReputationContextFacadeImpl facade = new ReputationContextFacadeImpl(reliabilities, profiles,
+            new DefaultVerifierReliabilityCalculator());
 
     private void store(int userId, int resolved, int overturned) {
         var calculator = new DefaultVerifierReliabilityCalculator();
@@ -66,5 +67,26 @@ class ReputationContextFacadeImplTest {
         assertThat(facade.reliabilityOf(3)).isPresent();
         assertThat(facade.reliabilityOf(3).getAsInt()).isLessThan(100);
         assertThat(facade.reliabilityOf(9)).isEmpty();
+    }
+
+    @Test
+    void applySanction_takes25PointsAndSyncsTheRating() {
+        store(2, 1, 0);
+
+        facade.applySanction(2);
+
+        VerifierReliability reliability = reliabilities.findByVerifierUserId(2).orElseThrow();
+        assertThat(reliability.getSanctionsCount()).isEqualTo(1);
+        assertThat(reliability.getScore().value()).isEqualTo(75);
+        assertThat(profiles.updates()).containsExactly(new FakeVerifierProfileContextFacade.Update(2, 75));
+    }
+
+    @Test
+    void applySanction_ofAVerifierWithoutRecord_startsTheirReliabilityWithTheSanction() {
+        facade.applySanction(3);
+
+        VerifierReliability reliability = reliabilities.findByVerifierUserId(3).orElseThrow();
+        assertThat(reliability.getSanctionsCount()).isEqualTo(1);
+        assertThat(reliability.getScore().value()).isEqualTo(75);
     }
 }

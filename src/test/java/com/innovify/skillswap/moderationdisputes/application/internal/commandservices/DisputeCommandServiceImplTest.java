@@ -15,7 +15,6 @@ import com.innovify.skillswap.moderationdisputes.domain.model.commands.EscalateC
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.ReportVerifierDecisionCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.ResolveDisputeCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.events.DisputeAssigned;
-import com.innovify.skillswap.moderationdisputes.domain.model.events.VerifierSanctioned;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeOutcome;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeSourceType;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeStatus;
@@ -27,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.support.TransactionOperations;
 
 class DisputeCommandServiceImplTest {
@@ -328,7 +328,7 @@ class DisputeCommandServiceImplTest {
     }
 
     @Test
-    void resolve_sanctionedReport_publishesTheSanctionOfTheReportedVerifier() {
+    void resolve_sanctionedReport_sanctionsTheReportedVerifierRightAway() {
         verifiers.add(4, 0);
         Dispute dispute = report();
         events.published().clear();
@@ -337,12 +337,29 @@ class DisputeCommandServiceImplTest {
                 "Offensive."));
 
         assertThat(result.isSuccess()).isTrue();
-        assertThat(events.published()).containsExactly(new VerifierSanctioned(dispute.getId(), REPORTED));
+        assertThat(reputation.sanctioned()).containsExactly(REPORTED);
+        assertThat(events.published()).isEmpty();
         assertThat(credentials.decisions()).isEmpty();
     }
 
     @Test
-    void resolve_dismissedReport_publishesNothing() {
+    void resolve_sanctionedReport_whenTheSanctionCannotBeSaved_fails() {
+        verifiers.add(4, 0);
+        Dispute dispute = report();
+        events.published().clear();
+        reputation.failSanctionsWith(new DataAccessResourceFailureException("Reputation is down"));
+
+        var result = service.handle(new ResolveDisputeCommand(dispute.getId(), 4, DisputeOutcome.SANCTIONED,
+                "Offensive."));
+
+        assertThat(result.isFailure()).isTrue();
+        assertThat(result.error()).isEqualTo(ModerationDisputesError.DATABASE_ERROR);
+        assertThat(reputation.sanctioned()).isEmpty();
+        assertThat(events.published()).isEmpty();
+    }
+
+    @Test
+    void resolve_dismissedReport_sanctionsNobodyAndPublishesNothing() {
         verifiers.add(4, 0);
         Dispute dispute = report();
         events.published().clear();
@@ -351,6 +368,7 @@ class DisputeCommandServiceImplTest {
                 "Follows the rubric."));
 
         assertThat(result.isSuccess()).isTrue();
+        assertThat(reputation.sanctioned()).isEmpty();
         assertThat(events.published()).isEmpty();
     }
 }

@@ -271,6 +271,38 @@ class UserReportApiIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("R3: when the sanction cannot be recorded the report stays pending, and resolving it again works")
+    void resolve_sanctioned_whenTheSanctionFails_keepsTheReportPendingSoItCanBeRetried() throws Exception {
+        makeVerifier(bob);
+        makeSenior(carla);
+        int disputeId = report(caseResolvedByBob(ReviewDecision.REJECTED));
+        String sanction = "{\"outcome\":\"Sanctioned\",\"resolutionNotes\":\"The notes are offensive.\"}";
+
+        MvcResult failed;
+        // Reputation cannot save any sanction for a moment.
+        execute("ALTER TABLE verifier_reliabilities ADD CONSTRAINT ck_test_no_sanctions CHECK (sanctions_count = 0)");
+        try {
+            failed = call(patch(DISPUTES + "/" + disputeId + "/resolve"), carlaToken, sanction);
+        } finally {
+            execute("ALTER TABLE verifier_reliabilities DROP CONSTRAINT ck_test_no_sanctions");
+        }
+
+        assertThat(status(failed)).as(body(failed)).isEqualTo(500);
+        assertThat(queryString("SELECT status FROM disputes WHERE id = " + disputeId)).isEqualTo("Pending");
+        assertThat(reliabilityRepository.findByVerifierUserId(bob.getId()).orElseThrow().getSanctionsCount())
+                .isZero();
+
+        MvcResult retried = call(patch(DISPUTES + "/" + disputeId + "/resolve"), carlaToken, sanction);
+
+        assertThat(status(retried)).as(body(retried)).isEqualTo(200);
+        VerifierReliability reliability = reliabilityRepository.findByVerifierUserId(bob.getId()).orElseThrow();
+        assertThat(reliability.getSanctionsCount()).isEqualTo(1);
+        assertThat(reliability.getScore().value()).isEqualTo(75);
+        assertThat(queryString("SELECT rating FROM verifier_profiles WHERE verifier_user_id = " + bob.getId()))
+                .startsWith("75");
+    }
+
+    @Test
     @DisplayName("R3: Dismissed closes the report without touching the verifier")
     void resolve_dismissed_leavesTheVerifierAsIs() throws Exception {
         makeVerifier(bob);

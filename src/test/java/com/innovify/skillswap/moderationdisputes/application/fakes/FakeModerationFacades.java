@@ -65,10 +65,30 @@ public final class FakeModerationFacades {
     public static class Reputation implements ReputationContextFacade {
 
         private final Set<Integer> seniors = new HashSet<>();
+        private final List<Integer> sanctioned = new ArrayList<>();
+        private RuntimeException sanctionFailure;
 
         public Reputation senior(int userId) {
             seniors.add(userId);
             return this;
+        }
+
+        /** The verifiers sanctioned so far, in order. */
+        public List<Integer> sanctioned() {
+            return sanctioned;
+        }
+
+        /** Makes every following sanction throw the given exception, as a failed save does. */
+        public void failSanctionsWith(RuntimeException failure) {
+            this.sanctionFailure = failure;
+        }
+
+        @Override
+        public void applySanction(int verifierUserId) {
+            if (sanctionFailure != null) {
+                throw sanctionFailure;
+            }
+            sanctioned.add(verifierUserId);
         }
 
         @Override

@@ -7,6 +7,7 @@ import com.innovify.skillswap.moderationdisputes.interfaces.rest.resources.Certi
 import com.innovify.skillswap.moderationdisputes.interfaces.rest.resources.CertificateMatchResource;
 import com.innovify.skillswap.moderationdisputes.interfaces.rest.resources.DisputeEvidenceResource;
 import com.innovify.skillswap.moderationdisputes.interfaces.rest.resources.DisputeResource;
+import com.innovify.skillswap.moderationdisputes.interfaces.rest.resources.UserReportResource;
 import java.util.List;
 
 /** Converts the Moderation &amp; Disputes model into REST resources. */
@@ -24,6 +25,12 @@ public final class DisputeResourceAssemblers {
                 dispute.isUserReport() ? dispute.getSourceReferenceId() : null,
                 dispute.isUserReport() ? dispute.getRespondentUserId() : null,
                 dispute.getReportedDecision(), dispute.getReportedNotes());
+    }
+
+    /** The report as its student sees it: without the reviewer nor the rest of the dispute. */
+    public static UserReportResource toUserReportResource(Dispute dispute) {
+        return new UserReportResource(dispute.getId(), dispute.getStatus().value(), dispute.getSourceReferenceId(),
+                dispute.getReason());
     }
 
     public static DisputeEvidenceResource toResource(Dispute dispute, CertificateReviewView certificate,

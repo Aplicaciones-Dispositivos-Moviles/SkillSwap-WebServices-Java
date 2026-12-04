@@ -24,6 +24,7 @@ import com.innovify.skillswap.support.PostgresIntegrationTest;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -149,18 +150,17 @@ class UserReportApiIntegrationTest extends PostgresIntegrationTest {
         MvcResult result = call(post(CASES + "/" + caseId + "/report"), anaToken, REPORT);
 
         assertThat(status(result)).as(body(result)).isEqualTo(201);
-        assertThat((String) read(result, "$.sourceType")).isEqualTo("UserReport");
-        assertThat((Integer) read(result, "$.verificationCaseId")).isEqualTo(caseId);
-        assertThat((Integer) read(result, "$.reportedVerifierUserId")).isEqualTo(bob.getId());
-        assertThat((String) read(result, "$.reason")).isEqualTo("The verifier did not look at my evidence.");
-        assertThat((String) read(result, "$.reportedDecision")).isEqualTo("Rejected");
-        assertThat((String) read(result, "$.reportedNotes")).isEqualTo("The answers about subnetting are wrong.");
+        // The student gets only what they need: who judges the report stays hidden from them.
+        Map<String, Object> created = JsonPath.read(body(result), "$");
+        assertThat(created).containsOnlyKeys("id", "status", "verificationCaseId", "reason");
         assertThat((String) read(result, "$.status")).isEqualTo("Pending");
-        assertThat((Integer) read(result, "$.assignedVerifierUserId")).isEqualTo(carla.getId());
-        assertThat((Boolean) read(result, "$.assignedToSenior")).isTrue();
+        assertThat((Integer) read(result, "$.verificationCaseId")).isEqualTo(caseId);
+        assertThat((String) read(result, "$.reason")).isEqualTo("The verifier did not look at my evidence.");
         assertThat(queryString("SELECT source_type || '|' || source_reference_id || '|' || raised_by_user_id || '|'"
-                + " || respondent_user_id FROM disputes"))
-                .isEqualTo("UserReport|%d|%d|%d".formatted(caseId, ana.getId(), bob.getId()));
+                + " || respondent_user_id || '|' || assigned_verifier_user_id || '|' || assigned_to_senior"
+                + " || '|' || reported_decision || '|' || reported_notes || '|' || id FROM disputes"))
+                .isEqualTo("UserReport|%d|%d|%d|%d|true|Rejected|The answers about subnetting are wrong.|%d"
+                        .formatted(caseId, ana.getId(), bob.getId(), carla.getId(), (Integer) read(result, "$.id")));
 
         // The verifier sees the case as reported among the cases assigned to them.
         MvcResult assigned = call(get(CASES), bobToken, null);
@@ -186,8 +186,8 @@ class UserReportApiIntegrationTest extends PostgresIntegrationTest {
         MvcResult result = call(post(CASES + "/" + caseId + "/report"), anaToken, REPORT);
 
         assertThat(status(result)).as(body(result)).isEqualTo(201);
-        assertThat((Integer) read(result, "$.assignedVerifierUserId")).isEqualTo(carla.getId());
-        assertThat((Boolean) read(result, "$.assignedToSenior")).isTrue();
+        assertThat(queryString("SELECT assigned_verifier_user_id || '|' || assigned_to_senior FROM disputes"))
+                .isEqualTo(carla.getId() + "|true");
     }
 
     @Test

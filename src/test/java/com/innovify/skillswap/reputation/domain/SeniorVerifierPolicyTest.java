@@ -31,7 +31,15 @@ class SeniorVerifierPolicyTest {
     @ParameterizedTest
     @CsvSource({"100, 90, true", "100, 100, true", "100, 89, false", "99, 100, false", "250, 95, true"})
     void senior_needsTheGoldRankAndAReliabilityOf90(int resolved, int reliability, boolean expected) {
-        assertThat(SeniorVerifierPolicy.isSenior(resolved, new ReliabilityScore(reliability))).isEqualTo(expected);
+        assertThat(SeniorVerifierPolicy.isSenior(resolved, new ReliabilityScore(reliability), false))
+                .isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 90, true", "0, 100, true", "30, 95, true", "0, 89, false", "150, 89, false"})
+    void senior_aFounderNeedsOnlyAReliabilityOf90(int resolved, int reliability, boolean expected) {
+        assertThat(SeniorVerifierPolicy.isSenior(resolved, new ReliabilityScore(reliability), true))
+                .isEqualTo(expected);
     }
 
     @Test
@@ -41,10 +49,20 @@ class SeniorVerifierPolicyTest {
             reliability.recordResolution(CALCULATOR);
         }
         assertThat(reliability.getRank()).isEqualTo(VerifierRank.GOLD);
-        assertThat(reliability.isSeniorVerifier()).isTrue();
+        assertThat(reliability.isSeniorVerifier(false)).isTrue();
 
         reliability.recordOverturn(CALCULATOR);
         assertThat(reliability.getScore().value()).isEqualTo(85);
-        assertThat(reliability.isSeniorVerifier()).isFalse();
+        assertThat(reliability.isSeniorVerifier(false)).isFalse();
+        assertThat(reliability.isSeniorVerifier(true)).isFalse();
+    }
+
+    @Test
+    void reliability_ofAFounderIsSeniorFromTheStart() {
+        VerifierReliability reliability = new VerifierReliability(4);
+
+        assertThat(reliability.getRank()).isEqualTo(VerifierRank.BRONZE);
+        assertThat(reliability.isSeniorVerifier(true)).isTrue();
+        assertThat(reliability.isSeniorVerifier(false)).isFalse();
     }
 }

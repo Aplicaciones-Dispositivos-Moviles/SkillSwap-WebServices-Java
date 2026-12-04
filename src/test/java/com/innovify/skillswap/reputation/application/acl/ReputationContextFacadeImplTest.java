@@ -2,6 +2,7 @@ package com.innovify.skillswap.reputation.application.acl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.innovify.skillswap.reputation.application.fakes.FakeVerifierProfileContextFacade;
 import com.innovify.skillswap.reputation.application.fakes.FakeVerifierReliabilityRepository;
 import com.innovify.skillswap.reputation.domain.model.aggregates.VerifierReliability;
 import com.innovify.skillswap.reputation.domain.services.DefaultVerifierReliabilityCalculator;
@@ -11,7 +12,8 @@ import org.junit.jupiter.api.Test;
 class ReputationContextFacadeImplTest {
 
     private final FakeVerifierReliabilityRepository reliabilities = new FakeVerifierReliabilityRepository();
-    private final ReputationContextFacadeImpl facade = new ReputationContextFacadeImpl(reliabilities);
+    private final FakeVerifierProfileContextFacade profiles = new FakeVerifierProfileContextFacade();
+    private final ReputationContextFacadeImpl facade = new ReputationContextFacadeImpl(reliabilities, profiles);
 
     private void store(int userId, int resolved, int overturned) {
         var calculator = new DefaultVerifierReliabilityCalculator();
@@ -38,6 +40,21 @@ class ReputationContextFacadeImplTest {
         assertThat(facade.isSeniorVerifier(9)).isFalse();
         assertThat(facade.findSeniorVerifiers(List.of(2, 3, 4, 9))).containsExactly(2);
         assertThat(facade.findSeniorVerifiers(List.of())).isEmpty();
+    }
+
+    @Test
+    void seniors_includeTheFoundersWithAReliabilityOf90WhateverTheirRank() {
+        store(6, 0, 0);
+        store(7, 10, 2);
+        store(8, 10, 0);
+        profiles.addFounder(6);
+        profiles.addFounder(7);
+
+        assertThat(facade.isSeniorVerifier(6)).isTrue();
+        assertThat(facade.reliabilityOf(7).getAsInt()).isLessThan(90);
+        assertThat(facade.isSeniorVerifier(7)).isFalse();
+        assertThat(facade.isSeniorVerifier(8)).isFalse();
+        assertThat(facade.findSeniorVerifiers(List.of(6, 7, 8))).containsExactly(6);
     }
 
     @Test

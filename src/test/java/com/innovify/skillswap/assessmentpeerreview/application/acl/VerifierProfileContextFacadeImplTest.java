@@ -10,6 +10,7 @@ import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.Cas
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
 import com.innovify.skillswap.shared.domain.exceptions.DomainException;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class VerifierProfileContextFacadeImplTest {
 
@@ -25,6 +26,19 @@ class VerifierProfileContextFacadeImplTest {
         assertThat(facade.isEnabledVerifier(2)).isTrue();
         assertThat(facade.isEnabledVerifier(3)).isFalse();
         assertThat(facade.isEnabledVerifier(4)).isFalse();
+    }
+
+    @Test
+    void founders_areTheProfilesMarkedAsFounders() {
+        VerifierProfile founder = profiles.save(new VerifierProfile(2, "http-basics"));
+        ReflectionTestUtils.setField(founder, "founder", true);
+        VerifierProfile regular = profiles.save(new VerifierProfile(3, "http-basics"));
+
+        assertThat(regular.isFounder()).isFalse();
+        assertThat(facade.isFounder(2)).isTrue();
+        assertThat(facade.isFounder(3)).isFalse();
+        assertThat(facade.isFounder(4)).isFalse();
+        assertThat(facade.findFounderUserIds()).containsExactly(2);
     }
 
     @Test

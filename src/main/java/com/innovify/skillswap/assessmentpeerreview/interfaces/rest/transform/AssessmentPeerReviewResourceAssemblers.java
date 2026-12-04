@@ -161,7 +161,8 @@ public final class AssessmentPeerReviewResourceAssemblers {
                 profile.getCreatedAt(),
                 profile.isSuspended(),
                 profile.getSuspendedAt(),
-                profile.getSuspensionReason());
+                profile.getSuspensionReason(),
+                profile.isFounder());
     }
 
     public static FinalDemonstrationResource toResource(FinalDemonstration demonstration) {

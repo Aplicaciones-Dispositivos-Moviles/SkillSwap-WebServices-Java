@@ -1,6 +1,7 @@
 package com.innovify.skillswap.assessmentpeerreview.application.acl;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Anti-corruption facade through which other bounded contexts (Reputation, Moderation &amp; Disputes) read and act
@@ -18,6 +19,12 @@ public interface VerifierProfileContextFacade {
 
     /** Whether the user has a verifier profile that was not revoked. */
     boolean isEnabledVerifier(int userId);
+
+    /** Whether the user is a founding verifier (R2); false without a profile. */
+    boolean isFounder(int userId);
+
+    /** The user ids of the founding verifiers (a handful, seeded once). */
+    Set<Integer> findFounderUserIds();
 
     /** The enabled verifiers who are available right now, with their workload, ordered by user id. */
     List<VerifierWorkload> getAvailableVerifiers();

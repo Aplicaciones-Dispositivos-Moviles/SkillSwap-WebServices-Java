@@ -1,4 +1,4 @@
--- Business rules R1, R2 and R5.
+-- Business rules R1, R2 and R5 (R1 needs no schema change).
 --
 -- R5: the final demonstration is no longer scheduled for a future moment. The student starts it and has a time limit
 -- to upload the video: 3 days for an AdvancedProject, 24 hours for a SupervisedExam. When the deadline passes without
@@ -50,3 +50,9 @@ ALTER TABLE final_demonstrations
 -- The verifier lists its demonstrations by deadline; the scheduler looks for the overdue ones still waiting a video.
 CREATE INDEX ix_final_demonstrations_verifier_due ON final_demonstrations (verifier_user_id, due_at);
 CREATE INDEX ix_final_demonstrations_overdue ON final_demonstrations (due_at) WHERE status = 'Scheduled';
+
+-- R2: the founding verifiers, enabled by hand by the team at launch, are Verificadores senior with a reliability of
+-- 90 or more even without the Gold rank. Seniority stays computed; only the flag is stored. It is set once, directly
+-- in the database (docs/founding-verifiers.md); there is no endpoint nor migration that marks anyone.
+ALTER TABLE verifier_profiles
+    ADD COLUMN founder boolean NOT NULL DEFAULT false;

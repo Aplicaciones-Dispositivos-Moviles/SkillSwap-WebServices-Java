@@ -395,6 +395,18 @@ class AssessmentPeerReviewApiIntegrationTest extends PostgresIntegrationTest {
 
         assertThat(status(result)).isEqualTo(200);
         assertThat((int) read(result, "$.verifierUserId")).isEqualTo(bob.getId());
+        assertThat((Boolean) read(result, "$.founder")).isFalse();
+    }
+
+    @Test
+    void getMyProfile_ofAFounder_saysSo() throws Exception {
+        enroll(bob, bobToken);
+        execute("UPDATE verifier_profiles SET founder = true WHERE verifier_user_id = " + bob.getId());
+
+        MvcResult result = call(get(PROFILES + "/me"), bobToken, null);
+
+        assertThat(status(result)).isEqualTo(200);
+        assertThat((Boolean) read(result, "$.founder")).isTrue();
     }
 
     @Test

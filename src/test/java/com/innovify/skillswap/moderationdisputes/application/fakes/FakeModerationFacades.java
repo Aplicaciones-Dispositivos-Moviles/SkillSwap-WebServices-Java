@@ -46,6 +46,16 @@ public final class FakeModerationFacades {
         }
 
         @Override
+        public boolean isFounder(int userId) {
+            return false;
+        }
+
+        @Override
+        public Set<Integer> findFounderUserIds() {
+            return Set.of();
+        }
+
+        @Override
         public List<VerifierWorkload> getAvailableVerifiers() {
             return List.copyOf(available);
         }

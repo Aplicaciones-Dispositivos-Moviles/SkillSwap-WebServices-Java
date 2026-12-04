@@ -93,14 +93,17 @@ public class ReputationConfig {
             CredentialContextFacade credentialFacade,
             AssessmentMetricsContextFacade assessmentFacade,
             IamContextFacade iamFacade,
+            VerifierProfileContextFacade verifierProfileFacade,
             MessageSource messageSource) {
         return new PlatformMetricsQueryServiceImpl(reliabilityRepository, learningPathFacade, skillCatalogFacade,
-                credentialFacade, assessmentFacade, iamFacade, messageSource, Clock.systemUTC());
+                credentialFacade, assessmentFacade, iamFacade, verifierProfileFacade, messageSource,
+                Clock.systemUTC());
     }
 
     @Bean
-    public ReputationContextFacade reputationContextFacade(VerifierReliabilityRepository repository) {
-        return new ReputationContextFacadeImpl(repository);
+    public ReputationContextFacade reputationContextFacade(VerifierReliabilityRepository repository,
+                                                           VerifierProfileContextFacade verifierProfileFacade) {
+        return new ReputationContextFacadeImpl(repository, verifierProfileFacade);
     }
 
     @Bean

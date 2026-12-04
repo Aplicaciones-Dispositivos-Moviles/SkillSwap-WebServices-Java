@@ -3,7 +3,9 @@ package com.innovify.skillswap.reputation.application.fakes;
 import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierWorkload;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Records the ratings it is asked to store. */
 public class FakeVerifierProfileContextFacade implements VerifierProfileContextFacade {
@@ -37,6 +39,23 @@ public class FakeVerifierProfileContextFacade implements VerifierProfileContextF
         }
         updates.add(new Update(verifierUserId, rating));
         return updated;
+    }
+
+    private final Set<Integer> founders = new HashSet<>();
+
+    /** Marks the user as a founding verifier. */
+    public void addFounder(int userId) {
+        founders.add(userId);
+    }
+
+    @Override
+    public boolean isFounder(int userId) {
+        return founders.contains(userId);
+    }
+
+    @Override
+    public Set<Integer> findFounderUserIds() {
+        return Set.copyOf(founders);
     }
 
     @Override

@@ -1,5 +1,6 @@
 package com.innovify.skillswap.reputation.application.acl;
 
+import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
 import com.innovify.skillswap.reputation.domain.model.aggregates.VerifierReliability;
 import com.innovify.skillswap.reputation.domain.repositories.VerifierReliabilityRepository;
 import java.util.Collection;
@@ -7,19 +8,25 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Facade implementation over the reliability repository. */
+/**
+ * Facade implementation over the reliability repository. Whether a verifier is a founder (R2) is read from their
+ * verifier profile, so seniority is always computed, never stored.
+ */
 public class ReputationContextFacadeImpl implements ReputationContextFacade {
 
     private final VerifierReliabilityRepository reliabilityRepository;
+    private final VerifierProfileContextFacade verifierProfileFacade;
 
-    public ReputationContextFacadeImpl(VerifierReliabilityRepository reliabilityRepository) {
+    public ReputationContextFacadeImpl(VerifierReliabilityRepository reliabilityRepository,
+                                       VerifierProfileContextFacade verifierProfileFacade) {
         this.reliabilityRepository = reliabilityRepository;
+        this.verifierProfileFacade = verifierProfileFacade;
     }
 
     @Override
     public boolean isSeniorVerifier(int userId) {
         return reliabilityRepository.findByVerifierUserId(userId)
-                .map(VerifierReliability::isSeniorVerifier)
+                .map(reliability -> reliability.isSeniorVerifier(verifierProfileFacade.isFounder(userId)))
                 .orElse(false);
     }
 
@@ -35,8 +42,10 @@ public class ReputationContextFacadeImpl implements ReputationContextFacade {
         if (userIds == null || userIds.isEmpty()) {
             return Set.of();
         }
+        Set<Integer> founders = verifierProfileFacade.findFounderUserIds();
         return reliabilityRepository.findByVerifierUserIds(Set.copyOf(userIds)).stream()
-                .filter(VerifierReliability::isSeniorVerifier)
+                .filter(reliability -> reliability.isSeniorVerifier(
+                        founders.contains(reliability.getVerifierUserId())))
                 .map(VerifierReliability::getVerifierUserId)
                 .collect(Collectors.toUnmodifiableSet());
     }

@@ -16,11 +16,12 @@ public final class ReputationResourceAssemblers {
                 score.getScore().value(), score.getUpdatedAt());
     }
 
-    public static VerifierReliabilityResource toResource(VerifierReliability reliability) {
+    /** @param founder whether the verifier is a founder (R2), read from their verifier profile */
+    public static VerifierReliabilityResource toResource(VerifierReliability reliability, boolean founder) {
         return new VerifierReliabilityResource(reliability.getId(), reliability.getVerifierUserId(),
                 reliability.getResolvedCasesCount(), reliability.getOverturnedDecisionsCount(),
                 reliability.getSanctionsCount(), reliability.getScore().value(), reliability.getUpdatedAt(),
-                reliability.getRank().value(), reliability.isSeniorVerifier(),
-                reliability.getMissedDeadlinesCount());
+                reliability.getRank().value(), reliability.isSeniorVerifier(founder),
+                reliability.getMissedDeadlinesCount(), founder);
     }
 }

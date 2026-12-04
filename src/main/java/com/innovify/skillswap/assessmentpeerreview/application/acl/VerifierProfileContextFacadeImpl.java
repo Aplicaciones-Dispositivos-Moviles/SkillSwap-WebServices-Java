@@ -7,6 +7,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /** Facade implementation over the verifier profile repository. */
@@ -39,6 +41,19 @@ public class VerifierProfileContextFacadeImpl implements VerifierProfileContextF
         return profileRepository.findByUserId(userId)
                 .map(profile -> profile.isVerified() && !profile.isSuspended())
                 .orElse(false);
+    }
+
+    @Override
+    public boolean isFounder(int userId) {
+        return profileRepository.findByUserId(userId).map(VerifierProfile::isFounder).orElse(false);
+    }
+
+    @Override
+    public Set<Integer> findFounderUserIds() {
+        return profileRepository.findAll().stream()
+                .filter(VerifierProfile::isFounder)
+                .map(VerifierProfile::getVerifierUserId)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     @Override

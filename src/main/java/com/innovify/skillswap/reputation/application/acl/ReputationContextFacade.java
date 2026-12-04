@@ -10,7 +10,10 @@ import java.util.Set;
  */
 public interface ReputationContextFacade {
 
-    /** Whether the user is a Verificador senior right now: Gold rank and a reliability of 90 or more. */
+    /**
+     * Whether the user is a Verificador senior right now: a reliability of 90 or more and either the Gold rank or
+     * being a founder (R2).
+     */
     boolean isSeniorVerifier(int userId);
 
     /** The reliability of the verifier from 0 to 100; empty while Reputation has no record of them. */

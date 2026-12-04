@@ -297,6 +297,23 @@ class ReputationApiIntegrationTest extends PostgresIntegrationTest {
         assertThat((int) read(result, "$.overturnedDecisionsCount")).isZero();
         assertThat((int) read(result, "$.sanctionsCount")).isZero();
         assertThat((int) read(result, "$.score")).isEqualTo(100);
+        assertThat((Boolean) read(result, "$.founder")).isFalse();
+        assertThat((Boolean) read(result, "$.seniorVerifier")).isFalse();
+    }
+
+    @Test
+    void reliability_ofAFounder_isSeniorWithAReliabilityOf90WhateverTheRank() throws Exception {
+        enroll(bob, bobToken);
+        int caseId = failAssessment(ana, anaToken);
+        assertThat(status(decide(bobToken, caseId, "Approved", "Buen trabajo"))).isEqualTo(200);
+        execute("UPDATE verifier_profiles SET founder = true WHERE verifier_user_id = " + bob.getId());
+
+        MvcResult result = reliability(bobToken, bob);
+
+        assertThat(status(result)).isEqualTo(200);
+        assertThat((String) read(result, "$.rank")).isEqualTo("Bronze");
+        assertThat((Boolean) read(result, "$.founder")).isTrue();
+        assertThat((Boolean) read(result, "$.seniorVerifier")).isTrue();
     }
 
     @Test

@@ -15,6 +15,11 @@ ALTER TABLE disputes
     ADD CONSTRAINT ck_disputes_reported_decision
         CHECK (reported_decision IS NULL OR reported_decision IN ('Approved', 'Rejected'));
 
+-- Assessment & Peer Review: when the student reported the decision on their case, so the app knows it was reported.
+-- Null for every existing case, which was never reported.
+ALTER TABLE verification_cases
+    ADD COLUMN reported_at timestamp with time zone;
+
 -- A case is reported once, however many requests arrive at the same time.
 CREATE UNIQUE INDEX ux_disputes_user_report ON disputes (source_reference_id)
     WHERE source_type = 'UserReport';

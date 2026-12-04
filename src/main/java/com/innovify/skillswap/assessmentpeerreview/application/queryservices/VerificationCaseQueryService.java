@@ -17,4 +17,10 @@ public interface VerificationCaseQueryService {
 
     /** The cases assigned to the verifier, newest first. */
     List<VerificationCase> handle(GetVerificationCasesByVerifierQuery query);
+
+    /**
+     * The evidence to show for the case: for a Certificate case (R4), a temporary signed link to the certificate
+     * file; for the others, the stored link (null when there is none).
+     */
+    String evidenceUrlOf(VerificationCase verificationCase);
 }

@@ -151,6 +151,10 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
             Dispute saved = transactions.execute(status -> {
                 boolean assigned = tryAssign(opened);
                 Dispute stored = disputeRepository.save(opened);
+                // The case shows it was reported; in the same transaction, so both or neither are saved.
+                if (!caseFacade.markReported(reported.caseId())) {
+                    throw new DisputeResolutionAbortedException(ModerationDisputesError.CASE_ALREADY_REPORTED);
+                }
                 if (assigned) {
                     announceAssignment(stored);
                 }
@@ -159,6 +163,8 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
             log.info("The decision of the verifier {} on the case {} was reported as dispute {} (reviewer {})",
                     reported.verifierUserId(), command.caseId(), saved.getId(), saved.getAssignedVerifierUserId());
             return Result.success(saved);
+        } catch (DisputeResolutionAbortedException exception) {
+            return failures.failure(exception.error());
         } catch (DataIntegrityViolationException exception) {
             // The same case was reported at the same time by another request.
             if (disputeRepository.findBySource(DisputeSourceType.USER_REPORT, command.caseId()).isPresent()) {

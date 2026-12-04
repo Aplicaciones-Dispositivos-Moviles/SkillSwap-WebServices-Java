@@ -1,22 +1,29 @@
 package com.innovify.skillswap.credentialverification.application.internal.commandservices;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.innovify.skillswap.credentialverification.application.fakes.FakeCertificateRepository;
 import com.innovify.skillswap.credentialverification.application.fakes.FakeDomainEventPublisher;
-import com.innovify.skillswap.credentialverification.application.fakes.FakeIamContextFacade;
-import com.innovify.skillswap.credentialverification.domain.model.events.CertificateFlaggedSuspicious;
-import com.innovify.skillswap.credentialverification.domain.services.HolderNameMatcher;
 import com.innovify.skillswap.credentialverification.application.fakes.FakeFileStorageService;
+import com.innovify.skillswap.credentialverification.application.fakes.FakeIamContextFacade;
 import com.innovify.skillswap.credentialverification.domain.model.CredentialVerificationError;
 import com.innovify.skillswap.credentialverification.domain.model.aggregates.Certificate;
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateDisputeCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.UploadCertificateCommand;
+import com.innovify.skillswap.credentialverification.domain.model.events.CertificateFlaggedSuspicious;
 import com.innovify.skillswap.credentialverification.domain.model.events.CertificateVerificationResolved;
 import com.innovify.skillswap.credentialverification.domain.model.events.CertificateVerified;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.RiskLevel;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationMethod;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationStatus;
 import com.innovify.skillswap.credentialverification.domain.services.DefaultCertificateRiskScorer;
+import com.innovify.skillswap.credentialverification.domain.services.HolderNameMatcher;
 import com.innovify.skillswap.shared.application.Result;
+import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,14 +33,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.dao.DataIntegrityViolationException;
-
-import java.security.MessageDigest;
-import java.time.LocalDate;
-import java.util.HexFormat;
-import java.util.Locale;
-import java.util.stream.Stream;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 
 class CertificateCommandServiceImplTest {
@@ -131,7 +130,7 @@ class CertificateCommandServiceImplTest {
 
         Result<Certificate> result = service.handle(upload(7, JPEG, "image/jpeg", "PÉREZ GARCÍA, ANA", "n-1", "c-1"));
 
-        assertThat(result.value().getStatus()).isEqualTo(VerificationStatus.UNVERIFIED);
+        assertThat(result.value().getStatus()).isEqualTo(VerificationStatus.VERIFIED);
         assertThat(result.value().hasHolderNameMismatch()).isFalse();
         assertThat(events.published()).isEmpty();
     }
@@ -140,7 +139,7 @@ class CertificateCommandServiceImplTest {
     void upload_byAStudentWithoutARegisteredName_doesNotCompareTheHolder() {
         Result<Certificate> result = service.handle(upload(7, JPEG, "image/jpeg", "Luis Gómez", "n-1", "c-1"));
 
-        assertThat(result.value().getStatus()).isEqualTo(VerificationStatus.UNVERIFIED);
+        assertThat(result.value().getStatus()).isEqualTo(VerificationStatus.VERIFIED);
         assertThat(result.value().hasHolderNameMismatch()).isFalse();
     }
 
@@ -156,14 +155,14 @@ class CertificateCommandServiceImplTest {
     }
 
     @Test
-    void upload_withValidData_createsUnverifiedCertificateWithNoRisk() {
+    void upload_withValidData_createsVerifiedCertificateWithNoRisk() {
         Result<Certificate> result = service.handle(upload(7, JPEG));
 
         assertThat(result.isSuccess()).isTrue();
         Certificate certificate = result.value();
         assertThat(certificate.getId()).isNotNull();
         assertThat(certificate.getOwnerId()).isEqualTo(7);
-        assertThat(certificate.getStatus()).isEqualTo(VerificationStatus.UNVERIFIED);
+        assertThat(certificate.getStatus()).isEqualTo(VerificationStatus.VERIFIED);
         assertThat(certificate.getVerificationMethod()).isEqualTo(VerificationMethod.OCR_ONLY);
         assertThat(certificate.getRiskAssessment().score()).isZero();
         assertThat(certificate.getCertificateNumber()).isEqualTo("CERT-001");
@@ -208,7 +207,7 @@ class CertificateCommandServiceImplTest {
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.value().getRiskAssessment().score()).isEqualTo(15);
-        assertThat(result.value().getStatus()).isEqualTo(VerificationStatus.UNVERIFIED);
+        assertThat(result.value().getStatus()).isEqualTo(VerificationStatus.VERIFIED);
     }
 
     @Test

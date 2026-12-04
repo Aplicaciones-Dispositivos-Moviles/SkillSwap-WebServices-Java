@@ -1,6 +1,8 @@
 package com.innovify.skillswap.assessmentpeerreview.application.acl;
 
+import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerificationCase;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.VerificationCaseRepository;
+import java.time.Instant;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
@@ -21,5 +23,15 @@ public class VerificationCaseContextFacadeImpl implements VerificationCaseContex
                 !verificationCase.isOpen(),
                 verificationCase.getDecision() == null ? null : verificationCase.getDecision().value(),
                 verificationCase.getRubricNotes()));
+    }
+
+    @Override
+    public boolean markReported(int caseId) {
+        Optional<VerificationCase> found = caseRepository.findById(caseId);
+        if (found.isEmpty() || found.get().isOpen() || found.get().isReported()) {
+            return false;
+        }
+        caseRepository.save(found.get().markReported(Instant.now()));
+        return true;
     }
 }

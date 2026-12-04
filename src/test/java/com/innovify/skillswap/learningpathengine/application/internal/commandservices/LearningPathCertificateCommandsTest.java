@@ -5,11 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.innovify.skillswap.credentialverification.application.acl.CertificateSummary;
 import com.innovify.skillswap.learningpathengine.TestData;
 import com.innovify.skillswap.learningpathengine.application.commandservices.CertificateLinkOutcome;
-import com.innovify.skillswap.learningpathengine.application.fakes.FakeCertificateSkillAffinityScorer;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeAdvancedPathUnlockRepository;
+import com.innovify.skillswap.learningpathengine.application.fakes.FakeCertificateSkillAffinityScorer;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeCredentialContextFacade;
-import com.innovify.skillswap.learningpathengine.application.fakes.FakeRecognitionContextFacade;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeLearningPathRepository;
+import com.innovify.skillswap.learningpathengine.application.fakes.FakeRecognitionContextFacade;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeSkillTaxonomyMatcher;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeSubscriptionContextFacade;
 import com.innovify.skillswap.learningpathengine.domain.model.LearningPathError;
@@ -49,6 +49,8 @@ class LearningPathCertificateCommandsTest {
     private static final String REST_AND_JWT = "I want to build REST APIs with JWT";
 
     private final FakeCredentialContextFacade credentials = new FakeCredentialContextFacade();
+    private final com.innovify.skillswap.learningpathengine.application.fakes.FakeCertificateCaseContextFacade certificateCases =
+            new com.innovify.skillswap.learningpathengine.application.fakes.FakeCertificateCaseContextFacade();
     private final FakeLearningPathRepository paths = new FakeLearningPathRepository();
     private LearningPathCommandServiceImpl service;
 
@@ -64,7 +66,8 @@ class LearningPathCertificateCommandsTest {
                 FakeCertificateSkillAffinityScorer.sample(),
                 new DefaultSkillGapAnalyzer(TestData.TAXONOMY), new DefaultLearningPathBuilder(TestData.TAXONOMY), TestData.TAXONOMY,
                 credentials, new FakeSubscriptionContextFacade(), new FakeAdvancedPathUnlockRepository(),
-                new FakeRecognitionContextFacade(), TransactionOperations.withoutTransaction(), messages);
+                new FakeRecognitionContextFacade(), TransactionOperations.withoutTransaction(), messages,
+                certificateCases);
     }
 
     @AfterEach
@@ -314,11 +317,90 @@ class LearningPathCertificateCommandsTest {
         assertThat(paths.saveCalls()).isEqualTo(savesBefore + 1);
     }
 
+    // ---------- R4: what the link does depends on the risk of the certificate ----------
+
+    private com.innovify.skillswap.credentialverification.application.acl.CertificateEvidence addMediumRisk(int id,
+            String courseName) {
+        var evidence = new com.innovify.skillswap.credentialverification.application.acl.CertificateEvidence(id, 1,
+                courseName, null, "", true, false, true, false);
+        credentials.details().add(evidence);
+        return evidence;
+    }
+
+    @Test
+    @DisplayName("R4: linking a Verified certificate that covers the skill completes the node, with no case")
+    void link_aVerifiedCertificate_completesTheNode() {
+        LearningPath path = declare(REST_AND_JWT).value();
+        credentials.addValidated(50, 1, "REST fundamentals", "");
+        int restId = node(path, "rest-api-design").getId();
+
+        Result<CertificateLinkOutcome> result = link(restId, 50);
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.value().certificateStatus()).isEqualTo("Verified");
+        assertThat(result.value().verificationCaseId()).isNull();
+        PathNode rest = node(result.value().path(), "rest-api-design");
+        assertThat(rest.getStatus()).isEqualTo(NodeStatus.COMPLETED);
+        assertThat(rest.isCompletedByCertificate()).isTrue();
+        assertThat(certificateCases.requests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("R4: linking a medium-risk certificate opens a case and puts the certificate under review")
+    void link_aMediumRiskCertificate_opensACaseForTheSkillOfTheNode() {
+        LearningPath path = declare(REST_AND_JWT).value();
+        addMediumRisk(50, "REST fundamentals");
+        int restId = node(path, "rest-api-design").getId();
+
+        Result<CertificateLinkOutcome> result = link(restId, 50);
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.value().certificateStatus()).isEqualTo("UnderReview");
+        assertThat(result.value().verificationCaseId()).isEqualTo(101);
+        assertThat(certificateCases.requests()).containsExactly(
+                new com.innovify.skillswap.learningpathengine.application.fakes.FakeCertificateCaseContextFacade
+                        .Request(1, restId, "rest-api-design", 50));
+        assertThat(credentials.reviewCalls).containsExactly("start:50");
+        PathNode rest = node(result.value().path(), "rest-api-design");
+        assertThat(rest.getLinkedCertificateId()).isEqualTo(50);
+        assertThat(rest.getStatus()).isEqualTo(NodeStatus.LOCKED);
+    }
+
+    @Test
+    @DisplayName("R4: a medium-risk certificate is not linked when the node already has a case open")
+    void link_aMediumRiskCertificateToANodeWithAnOpenCase_returnsNodeHasOpenCase() {
+        LearningPath path = declare(REST_AND_JWT).value();
+        addMediumRisk(50, "REST fundamentals");
+        certificateCases.nodeHasOpenCase();
+        int restId = node(path, "rest-api-design").getId();
+
+        Result<CertificateLinkOutcome> result = link(restId, 50);
+
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.error()).isEqualTo(LearningPathError.NODE_HAS_OPEN_CASE);
+        assertThat(credentials.reviewCalls).isEmpty();
+        assertThat(node(path, "rest-api-design").getLinkedCertificateId()).isNull();
+    }
+
+    @Test
+    @DisplayName("R4: a certificate under review cannot be linked again")
+    void link_aCertificateUnderReview_returnsCertificateUnderReview() {
+        LearningPath path = declare(REST_AND_JWT).value();
+        credentials.details().add(new com.innovify.skillswap.credentialverification.application.acl
+                .CertificateEvidence(50, 1, "REST fundamentals", null, "", true, false, false, true));
+
+        Result<CertificateLinkOutcome> result = link(node(path, "rest-api-design").getId(), 50);
+
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.error()).isEqualTo(LearningPathError.CERTIFICATE_UNDER_REVIEW);
+        assertThat(certificateCases.requests()).isEmpty();
+    }
+
     @Test
     void link_replacesTheCertificateLinkedBefore() {
         credentials.certificates().add(new CertificateSummary(10, "REST basics", null));
         LearningPath path = declare(REST_AND_JWT).value();
-        credentials.addValidated(50, 1, "Advanced REST", "");
+        credentials.addUnverified(50, 1, "Advanced REST", "");
 
         link(node(path, "rest-api-design").getId(), 50);
 

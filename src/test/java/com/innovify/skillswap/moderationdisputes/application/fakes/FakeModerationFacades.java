@@ -127,6 +127,17 @@ public final class FakeModerationFacades {
         }
 
         @Override
+        public CertificateReviewOutcome startCertificateReview(int certificateId) {
+            return CertificateReviewOutcome.NOT_FOUND;
+        }
+
+        @Override
+        public CertificateReviewOutcome resolveCertificateReview(int certificateId, boolean approved,
+                                                                 String reason) {
+            return CertificateReviewOutcome.NOT_FOUND;
+        }
+
+        @Override
         public CertificateReviewOutcome resolveSuspiciousCertificate(int certificateId, boolean authentic,
                                                                      String reason) {
             decisions.add(new Decision(certificateId, authentic, reason));
@@ -149,6 +160,19 @@ public final class FakeModerationFacades {
         public Optional<com.innovify.skillswap.assessmentpeerreview.application.acl.ReportableCaseView>
                 getReportableCase(int caseId) {
             return Optional.ofNullable(cases.get(caseId));
+        }
+
+        private final java.util.Set<Integer> reported = new java.util.HashSet<>();
+
+        /** The cases marked as reported. */
+        public java.util.Set<Integer> reported() {
+            return reported;
+        }
+
+        @Override
+        public boolean markReported(int caseId) {
+            var view = cases.get(caseId);
+            return view != null && view.resolved() && reported.add(caseId);
         }
     }
 }

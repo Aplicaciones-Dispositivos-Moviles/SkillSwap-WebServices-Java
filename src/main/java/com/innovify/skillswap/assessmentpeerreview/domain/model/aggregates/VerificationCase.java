@@ -2,8 +2,8 @@ package com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates;
 
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseStatus;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDeadline;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
 import com.innovify.skillswap.shared.domain.exceptions.DomainException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -49,6 +49,10 @@ public class VerificationCase {
     @Column(name = "submission_id")
     private Integer submissionId;
 
+    /** The medium-risk certificate that opened a certificate case (R4); null for the other cases. */
+    @Column(name = "certificate_id")
+    private Integer certificateId;
+
     @Column(name = "student_id", nullable = false)
     private int studentId;
 
@@ -61,7 +65,7 @@ public class VerificationCase {
     @Column(name = "skill_tag", nullable = false, length = 100)
     private String skillTag;
 
-    /** Stored as "Quiz" or "MiniProject"; it never changes once the case is opened. */
+    /** Stored as "Quiz", "MiniProject" or "Certificate"; it never changes once the case is opened. */
     @Column(name = "case_type", nullable = false, length = 20)
     private CaseType caseType;
 
@@ -119,6 +123,10 @@ public class VerificationCase {
     @Column(name = "reevaluation_count", nullable = false)
     private int reevaluationCount;
 
+    /** When the student reported the decision on the case (R3); null when they never did. */
+    @Column(name = "reported_at")
+    private Instant reportedAt;
+
     /** Required by JPA. */
     protected VerificationCase() {
     }
@@ -157,6 +165,25 @@ public class VerificationCase {
                                                   String repositoryUrl, ReviewDeadline reviewDeadline) {
         return new VerificationCase(null, submissionId, studentId, pathNodeId, skillTag, CaseType.MINI_PROJECT,
                 validEvidenceUrl(repositoryUrl), reviewDeadline);
+    }
+
+    /**
+     * Opens the case of a medium-risk certificate linked to a node (R4). The certificate file is the evidence, shown
+     * through Credential Verification, so no link is stored.
+     *
+     * @param certificateId  the certificate under review
+     * @param reviewDeadline the deadline of the current plan of the student, or null for none
+     * @throws DomainException when an id is not valid or the skill is empty
+     */
+    public static VerificationCase forCertificate(int certificateId, int studentId, int pathNodeId, String skillTag,
+                                                  ReviewDeadline reviewDeadline) {
+        if (certificateId <= 0) {
+            throw new DomainException("The case must belong to a valid certificate.");
+        }
+        VerificationCase opened = new VerificationCase(null, null, studentId, pathNodeId, skillTag,
+                CaseType.CERTIFICATE, null, reviewDeadline);
+        opened.certificateId = certificateId;
+        return opened;
     }
 
     private VerificationCase(Integer attemptId, Integer submissionId, int studentId, int pathNodeId, String skillTag,
@@ -218,6 +245,16 @@ public class VerificationCase {
     /** The delivery that opened a mini-project case; null for a quiz case. */
     public Integer getSubmissionId() {
         return submissionId;
+    }
+
+    /** The certificate that opened a certificate case; null for the other cases. */
+    public Integer getCertificateId() {
+        return certificateId;
+    }
+
+    /** Whether it reviews a medium-risk certificate (R4). */
+    public boolean isCertificateCase() {
+        return caseType == CaseType.CERTIFICATE;
     }
 
     public int getStudentId() {
@@ -304,6 +341,32 @@ public class VerificationCase {
         return reevaluationCount;
     }
 
+    /** Whether the student reported the decision on the case (R3). */
+    public boolean isReported() {
+        return reportedAt != null;
+    }
+
+    /** When the student reported the decision on the case; null when they never did. */
+    public Instant getReportedAt() {
+        return reportedAt;
+    }
+
+    /**
+     * Records that the student reported the decision on the case (R3). A case is reported once.
+     *
+     * @throws DomainException when the case is not resolved or was already reported
+     */
+    public VerificationCase markReported(Instant now) {
+        if (status != CaseStatus.RESOLVED) {
+            throw new DomainException("Only a resolved case can be reported.");
+        }
+        if (reportedAt != null) {
+            throw new DomainException("The case was already reported.");
+        }
+        this.reportedAt = now == null ? Instant.now() : now;
+        return this;
+    }
+
     /** Whether the case is assigned and its review was due before that moment. */
     public boolean isOverdue(Instant now) {
         return status == CaseStatus.ASSIGNED && reviewDueAt != null && now != null && !now.isBefore(reviewDueAt);
@@ -371,9 +434,13 @@ public class VerificationCase {
         return verifierUserId != null && verifierUserId == userId;
     }
 
-    /** True when the case is resolved with a rejection and the student has appeals left. */
+    /**
+     * True when the case is resolved with a rejection and the student has appeals left. A certificate case is not
+     * appealed: its rejection already rejected the certificate.
+     */
     public boolean canBeAppealed() {
-        return status == CaseStatus.RESOLVED && decision == ReviewDecision.REJECTED && hasAppealsLeft();
+        return status == CaseStatus.RESOLVED && decision == ReviewDecision.REJECTED && hasAppealsLeft()
+                && !isCertificateCase();
     }
 
     /**
@@ -530,7 +597,7 @@ public class VerificationCase {
 
     /** True when the case is resolved with an approval, which a senior verifier can order to evaluate again. */
     public boolean canBeReevaluated() {
-        return status == CaseStatus.RESOLVED && decision == ReviewDecision.APPROVED;
+        return status == CaseStatus.RESOLVED && decision == ReviewDecision.APPROVED && !isCertificateCase();
     }
 
     /**

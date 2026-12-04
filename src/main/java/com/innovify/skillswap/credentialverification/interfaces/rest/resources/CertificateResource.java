@@ -18,7 +18,9 @@ import java.time.LocalDate;
  * @param certificateNumber certificate number
  * @param verificationCode  verification code
  * @param verificationUrl   official verification URL
- * @param status            Unverified, Suspicious, Verified or Rejected
+ * @param status            by risk (R4): Verified (low risk, accepted on its own), Unverified (medium risk, until it
+ *                          is linked to a node), UnderReview (medium risk, a verifier reviews it as a case),
+ *                          Suspicious (high risk, a senior verifier reviews it), or Rejected
  * @param verificationMethod OcrOnly or Manual in the implemented scope
  * @param riskLevel         LowRisk, Review or HighRisk
  * @param createdAt         when the certificate was registered (UTC)
@@ -40,7 +42,8 @@ public record CertificateResource(
         String certificateNumber,
         String verificationCode,
         String verificationUrl,
-        String status,
+        @io.swagger.v3.oas.annotations.media.Schema(allowableValues = {"Unverified", "UnderReview", "Suspicious",
+                "Verified", "Rejected"}) String status,
         String verificationMethod,
         String riskLevel,
         Instant createdAt,

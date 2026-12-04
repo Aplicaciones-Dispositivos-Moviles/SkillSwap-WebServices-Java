@@ -290,6 +290,7 @@ class DisputeCommandServiceImplTest {
         assertThat(dispute.isAssignedToSenior()).isTrue();
         assertThat(events.published()).containsExactly(
                 new DisputeAssigned(dispute.getId(), 4, DisputeSourceType.USER_REPORT));
+        assertThat(cases.reported()).containsExactly(CASE);
     }
 
     @Test

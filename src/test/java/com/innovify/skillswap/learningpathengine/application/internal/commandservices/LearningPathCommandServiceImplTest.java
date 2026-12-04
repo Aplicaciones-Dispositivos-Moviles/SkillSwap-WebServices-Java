@@ -7,8 +7,8 @@ import com.innovify.skillswap.learningpathengine.TestData;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeAdvancedPathUnlockRepository;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeCertificateSkillAffinityScorer;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeCredentialContextFacade;
-import com.innovify.skillswap.learningpathengine.application.fakes.FakeRecognitionContextFacade;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeLearningPathRepository;
+import com.innovify.skillswap.learningpathengine.application.fakes.FakeRecognitionContextFacade;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeSkillTaxonomyMatcher;
 import com.innovify.skillswap.learningpathengine.application.fakes.FakeSubscriptionContextFacade;
 import com.innovify.skillswap.learningpathengine.domain.model.LearningPathError;
@@ -74,7 +74,8 @@ class LearningPathCommandServiceImplTest {
         service = new LearningPathCommandServiceImpl(paths, FakeSkillTaxonomyMatcher.sample(),
                 FakeCertificateSkillAffinityScorer.sample(),
                 new DefaultSkillGapAnalyzer(TestData.TAXONOMY), new DefaultLearningPathBuilder(TestData.TAXONOMY), TestData.TAXONOMY,
-                credentials, plans, unlocks, redemptions, counting, messages);
+                credentials, plans, unlocks, redemptions, counting, messages,
+                new com.innovify.skillswap.learningpathengine.application.fakes.FakeCertificateCaseContextFacade());
     }
 
     @AfterEach

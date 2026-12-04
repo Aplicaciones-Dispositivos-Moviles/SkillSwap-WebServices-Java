@@ -1,14 +1,14 @@
 package com.innovify.skillswap.assessmentpeerreview.infrastructure.persistence.jpa.repositories;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
-import org.springframework.data.domain.Pageable;
-
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerificationCase;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseStatus;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -45,7 +45,7 @@ public interface VerificationCaseJpaRepository extends JpaRepository<Verificatio
     List<VerificationCase> findByVerifierUserIdInAndStatusNot(Collection<Integer> verifierUserIds,
                                                               CaseStatus status);
 
-    long countByStudentIdAndOpenedAtGreaterThanEqual(int studentId, Instant since);
+    long countByStudentIdAndOpenedAtGreaterThanEqualAndCaseTypeNot(int studentId, Instant since, CaseType caseType);
 
     List<VerificationCase> findByStatusAndDecisionAndStudentIdNotOrderByResolvedAtDescIdDesc(
             CaseStatus status, ReviewDecision decision, int studentId, Pageable pageable);

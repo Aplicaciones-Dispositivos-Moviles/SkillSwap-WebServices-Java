@@ -5,6 +5,8 @@ public enum VerificationStatus {
     PENDING("Pending"),
     UNVERIFIED("Unverified"),
     SUSPICIOUS("Suspicious"),
+    /** A medium-risk certificate linked to a node, which a verifier reviews as a case (R4). */
+    UNDER_REVIEW("UnderReview"),
     VERIFIED("Verified"),
     REJECTED("Rejected");
 

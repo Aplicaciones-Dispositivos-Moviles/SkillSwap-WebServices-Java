@@ -5,10 +5,12 @@ import com.innovify.skillswap.credentialverification.application.internal.outbou
 import com.innovify.skillswap.credentialverification.domain.model.CredentialVerificationError;
 import com.innovify.skillswap.credentialverification.domain.model.aggregates.Certificate;
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateDisputeCommand;
+import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateReviewCommand;
+import com.innovify.skillswap.credentialverification.domain.model.commands.StartCertificateReviewCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.UploadCertificateCommand;
+import com.innovify.skillswap.credentialverification.domain.model.events.CertificateFlaggedSuspicious;
 import com.innovify.skillswap.credentialverification.domain.model.events.CertificateVerificationResolved;
 import com.innovify.skillswap.credentialverification.domain.model.events.CertificateVerified;
-import com.innovify.skillswap.credentialverification.domain.model.events.CertificateFlaggedSuspicious;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationStatus;
 import com.innovify.skillswap.credentialverification.domain.repositories.CertificateRepository;
 import com.innovify.skillswap.credentialverification.domain.services.CertificateRiskScorer;
@@ -17,24 +19,23 @@ import com.innovify.skillswap.iam.application.acl.IamContextFacade;
 import com.innovify.skillswap.shared.application.Result;
 import com.innovify.skillswap.shared.domain.errors.ErrorCodes;
 import com.innovify.skillswap.shared.domain.events.DomainEventPublisher;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
-
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.Arrays;
-import java.util.ArrayList;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
 
 /**
  * Certificate command service.
@@ -188,6 +189,61 @@ public class CertificateCommandServiceImpl implements CertificateCommandService 
         eventPublisher.publish(new CertificateVerificationResolved(resolved.getId(), resolved.getOwnerId(),
                 resolved.getStatus(), resolved.getCourseName(), reason));
         // A certificate upheld as authentic is evidence for the Learning Path Engine.
+        if (resolved.getStatus() == VerificationStatus.VERIFIED) {
+            eventPublisher.publish(new CertificateVerified(resolved.getId(), resolved.getOwnerId(),
+                    resolved.getVerifiedAt()));
+        }
+        return Result.success(resolved);
+    }
+
+    @Override
+    public Result<Certificate> handle(StartCertificateReviewCommand command) {
+        var found = certificateRepository.findById(command.certificateId());
+        if (found.isEmpty()) {
+            return failure(CredentialVerificationError.CERTIFICATE_NOT_FOUND);
+        }
+        if (!found.get().requiresReview()) {
+            return failure(CredentialVerificationError.INVALID_STATUS_TRANSITION);
+        }
+        try {
+            return Result.success(certificateRepository.save(found.get().startReview()));
+        } catch (RuntimeException exception) {
+            log.error("Could not start the review of the certificate {}", command.certificateId(), exception);
+            return failure(toError(exception));
+        }
+    }
+
+    @Override
+    public Result<Certificate> handle(ResolveCertificateReviewCommand command) {
+        var found = certificateRepository.findById(command.certificateId());
+        if (found.isEmpty()) {
+            return failure(CredentialVerificationError.CERTIFICATE_NOT_FOUND);
+        }
+        Certificate certificate = found.get();
+        if (certificate.getStatus() != VerificationStatus.UNDER_REVIEW) {
+            return failure(CredentialVerificationError.INVALID_STATUS_TRANSITION);
+        }
+
+        String reason = command.approved() || command.rejectionReason() == null
+                || command.rejectionReason().isBlank()
+                ? null
+                : command.rejectionReason().strip();
+        if (reason != null && reason.length() > ResolveCertificateDisputeCommand.MAX_REASON_LENGTH) {
+            reason = reason.substring(0, ResolveCertificateDisputeCommand.MAX_REASON_LENGTH - 3).strip() + "...";
+        }
+
+        Certificate resolved;
+        try {
+            resolved = certificateRepository.save(certificate.resolveReview(command.approved(), reason));
+        } catch (RuntimeException exception) {
+            log.error("Could not resolve the review of the certificate {}", command.certificateId(), exception);
+            return failure(toError(exception));
+        }
+
+        // The student is notified on their device once the final status is saved.
+        eventPublisher.publish(new CertificateVerificationResolved(resolved.getId(), resolved.getOwnerId(),
+                resolved.getStatus(), resolved.getCourseName(), reason));
+        // A verified certificate is evidence for the Learning Path Engine (the other nodes it covers).
         if (resolved.getStatus() == VerificationStatus.VERIFIED) {
             eventPublisher.publish(new CertificateVerified(resolved.getId(), resolved.getOwnerId(),
                     resolved.getVerifiedAt()));

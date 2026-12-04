@@ -30,8 +30,11 @@ public class NotifyVerificationCaseAssignedEventHandler implements DomainEventHa
 
     @Override
     public void handle(VerificationCaseAssigned event) {
-        String caseType = notifier.message(event.caseType() == CaseType.QUIZ
-                ? "CaseResolvedPushTypeQuiz" : "CaseResolvedPushTypeMiniProject");
+        String caseType = notifier.message(switch (event.caseType()) {
+            case QUIZ -> "CaseResolvedPushTypeQuiz";
+            case MINI_PROJECT -> "CaseResolvedPushTypeMiniProject";
+            case CERTIFICATE -> "CaseResolvedPushTypeCertificate";
+        });
         String skill = StudentPushNotifier.skillName(event.skillTag());
         if (event.reviewDueAt() == null) {
             notifier.send(event.verifierUserId(), NOTIFICATION_TYPE, event.caseId(),

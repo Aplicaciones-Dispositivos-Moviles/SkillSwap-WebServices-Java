@@ -12,9 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.innovify.skillswap.credentialverification.application.fakes.FakeCertificateRepository;
 import com.innovify.skillswap.credentialverification.application.fakes.FakeDomainEventPublisher;
 import com.innovify.skillswap.credentialverification.application.fakes.FakeFileStorageService;
+import com.innovify.skillswap.credentialverification.application.fakes.FakeIamContextFacade;
 import com.innovify.skillswap.credentialverification.application.internal.commandservices.CertificateCommandServiceImpl;
 import com.innovify.skillswap.credentialverification.application.internal.queryservices.CertificateQueryServiceImpl;
-import com.innovify.skillswap.credentialverification.application.fakes.FakeIamContextFacade;
 import com.innovify.skillswap.credentialverification.domain.services.DefaultCertificateRiskScorer;
 import com.innovify.skillswap.credentialverification.domain.services.HolderNameMatcher;
 import com.innovify.skillswap.iam.TestData;
@@ -154,10 +154,10 @@ class CertificatesControllerTest {
                 .andExpect(jsonPath("$.durationHours").value(40))
                 .andExpect(jsonPath("$.certificateNumber").value("CERT-001"))
                 .andExpect(jsonPath("$.verificationCode").value("CODE-XYZ"))
-                .andExpect(jsonPath("$.status").value("Unverified"))
+                .andExpect(jsonPath("$.status").value("Verified"))
                 .andExpect(jsonPath("$.verificationMethod").value("OcrOnly"))
                 .andExpect(jsonPath("$.riskLevel").value("LowRisk"))
-                .andExpect(jsonPath("$.verifiedAt").doesNotExist())
+                .andExpect(jsonPath("$.verifiedAt").exists())
                 .andExpect(jsonPath("$.fileUrl").value(startsWith(
                         "https://files.test/stored/certificates/" + ana.getId() + "/")));
     }
@@ -329,7 +329,7 @@ class CertificatesControllerTest {
         mockMvc.perform(get(URL + "/" + id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))
-                .andExpect(jsonPath("$.status").value("Unverified"));
+                .andExpect(jsonPath("$.status").value("Verified"));
     }
 
     @Test

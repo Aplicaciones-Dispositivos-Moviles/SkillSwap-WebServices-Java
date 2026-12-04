@@ -1,9 +1,8 @@
 package com.innovify.skillswap.assessmentpeerreview.infrastructure.persistence.jpa.repositories;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
-import org.springframework.data.domain.PageRequest;
-
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerificationCase;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseStatus;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.VerificationCaseRepository;
 import java.time.Instant;
 import java.util.Collection;
@@ -13,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
 /** Implements the domain {@link VerificationCaseRepository} port on top of Spring Data JPA. */
@@ -87,7 +87,9 @@ public class VerificationCaseRepositoryAdapter implements VerificationCaseReposi
 
     @Override
     public int countOpenedByStudentSince(int studentId, Instant since) {
-        return Math.toIntExact(jpaRepository.countByStudentIdAndOpenedAtGreaterThanEqual(studentId, since));
+        // R4: the case of a medium-risk certificate does not use up a monthly escalation.
+        return Math.toIntExact(jpaRepository.countByStudentIdAndOpenedAtGreaterThanEqualAndCaseTypeNot(studentId, since,
+                CaseType.CERTIFICATE));
     }
 
     @Override

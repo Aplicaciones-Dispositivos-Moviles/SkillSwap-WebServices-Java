@@ -23,8 +23,11 @@ public class NotifyCaseResolutionEventHandler implements DomainEventHandler<Veri
     @Override
     public void handle(VerificationCaseResolved event) {
         boolean approved = event.decision() == ReviewDecision.APPROVED;
-        String caseType = notifier.message(event.caseType() == CaseType.QUIZ
-                ? "CaseResolvedPushTypeQuiz" : "CaseResolvedPushTypeMiniProject");
+        String caseType = notifier.message(switch (event.caseType()) {
+            case QUIZ -> "CaseResolvedPushTypeQuiz";
+            case MINI_PROJECT -> "CaseResolvedPushTypeMiniProject";
+            case CERTIFICATE -> "CaseResolvedPushTypeCertificate";
+        });
         notifier.send(event.studentId(), NOTIFICATION_TYPE,
                 approved ? "CaseApprovedPushTitle" : "CaseRejectedPushTitle",
                 approved ? "CaseApprovedPushBody" : "CaseRejectedPushBody", Map.of(

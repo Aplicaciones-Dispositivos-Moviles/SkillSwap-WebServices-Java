@@ -2,6 +2,8 @@ package com.innovify.skillswap.credentialverification.application.commandservice
 
 import com.innovify.skillswap.credentialverification.domain.model.aggregates.Certificate;
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateDisputeCommand;
+import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateReviewCommand;
+import com.innovify.skillswap.credentialverification.domain.model.commands.StartCertificateReviewCommand;
 import com.innovify.skillswap.credentialverification.domain.model.commands.UploadCertificateCommand;
 import com.innovify.skillswap.shared.application.Result;
 
@@ -17,4 +19,16 @@ public interface CertificateCommandService {
 
     /** Applies the verifier's decision on a suspicious certificate. */
     Result<Certificate> handle(ResolveCertificateDisputeCommand command);
+
+    /**
+     * A medium-risk certificate goes to a verifier as a case (R4): Unverified to UnderReview. Fails with
+     * {@code INVALID_STATUS_TRANSITION} for any other certificate.
+     */
+    Result<Certificate> handle(StartCertificateReviewCommand command);
+
+    /**
+     * Applies the decision of the verifier of the case of a medium-risk certificate (R4): Verified or Rejected. The
+     * student is notified, and a verified certificate is evidence for the Learning Path Engine.
+     */
+    Result<Certificate> handle(ResolveCertificateReviewCommand command);
 }

@@ -22,6 +22,7 @@ public final class CertificateLinkResourceFromOutcomeAssembler {
         boolean assessmentEnabled = outcome.path().isActive()
                 && NodeStatus.AVAILABLE.value().equals(node.status());
         return new CertificateLinkResource(outcome.pathNodeId(), outcome.certificateId(), outcome.affinity(),
-                SkillAffinity.COVERAGE_THRESHOLD, assessmentEnabled, node);
+                SkillAffinity.COVERAGE_THRESHOLD, assessmentEnabled, node, outcome.certificateStatus(),
+                outcome.verificationCaseId());
     }
 }

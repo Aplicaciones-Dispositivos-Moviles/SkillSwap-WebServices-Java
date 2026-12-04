@@ -23,6 +23,7 @@ import com.innovify.skillswap.reputation.domain.services.DefaultVerifierReliabil
 import com.innovify.skillswap.support.PostgresIntegrationTest;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -161,6 +162,11 @@ class UserReportApiIntegrationTest extends PostgresIntegrationTest {
                 + " || respondent_user_id FROM disputes"))
                 .isEqualTo("UserReport|%d|%d|%d".formatted(caseId, ana.getId(), bob.getId()));
 
+        // The verifier sees the case as reported among the cases assigned to them.
+        MvcResult assigned = call(get(CASES), bobToken, null);
+        assertThat(status(assigned)).as(body(assigned)).isEqualTo(200);
+        assertThat((List<Boolean>) read(assigned, "$[?(@.id==" + caseId + ")].reported")).containsExactly(true);
+
         MvcResult list = call(get(DISPUTES), carlaToken, null);
         assertThat(status(list)).isEqualTo(200);
         assertThat((String) read(list, "$[0].sourceType")).isEqualTo("UserReport");
@@ -193,6 +199,7 @@ class UserReportApiIntegrationTest extends PostgresIntegrationTest {
         assertThat(status(result)).isEqualTo(409);
         assertThat((String) read(result, "$.title")).isEqualTo("CaseNotResolved");
         assertThat(queryString("SELECT count(*) FROM disputes")).isEqualTo("0");
+        assertThat(queryString("SELECT reported_at FROM verification_cases")).isNull();
     }
 
     @Test

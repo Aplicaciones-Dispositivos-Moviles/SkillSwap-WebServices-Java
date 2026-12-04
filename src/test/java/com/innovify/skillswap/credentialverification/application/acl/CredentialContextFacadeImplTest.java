@@ -1,5 +1,7 @@
 package com.innovify.skillswap.credentialverification.application.acl;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.innovify.skillswap.credentialverification.TestData;
 import com.innovify.skillswap.credentialverification.application.fakes.FakeCertificateRepository;
 import com.innovify.skillswap.credentialverification.application.fakes.FakeDomainEventPublisher;
@@ -7,20 +9,17 @@ import com.innovify.skillswap.credentialverification.application.fakes.FakeFileS
 import com.innovify.skillswap.credentialverification.application.fakes.FakeIamContextFacade;
 import com.innovify.skillswap.credentialverification.application.internal.commandservices.CertificateCommandServiceImpl;
 import com.innovify.skillswap.credentialverification.application.internal.queryservices.CertificateQueryServiceImpl;
+import com.innovify.skillswap.credentialverification.domain.model.aggregates.Certificate;
+import com.innovify.skillswap.credentialverification.domain.model.valueobjects.RiskAssessment;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationStatus;
 import com.innovify.skillswap.credentialverification.domain.services.DefaultCertificateRiskScorer;
 import com.innovify.skillswap.credentialverification.domain.services.HolderNameMatcher;
-import com.innovify.skillswap.credentialverification.domain.model.aggregates.Certificate;
-import com.innovify.skillswap.credentialverification.domain.model.valueobjects.RiskAssessment;
 import java.time.Instant;
-import org.junit.jupiter.api.Test;
-
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 class CredentialContextFacadeImplTest {
 
@@ -52,7 +51,7 @@ class CredentialContextFacadeImplTest {
 
     @Test
     void getEvidenceCertificates_keepsOnlyUnverifiedAndVerified() {
-        Certificate unverified = stored(7, "h1", 0);
+        Certificate unverified = stored(7, "h1", 30);
         Certificate suspicious = stored(7, "h2", 60);
         Certificate rejected = stored(7, "h3", 60).resolveDispute(false);
         Certificate verified = stored(7, "h4", 60).resolveDispute(true);
@@ -93,7 +92,7 @@ class CredentialContextFacadeImplTest {
 
     @Test
     void getValidatedCertificates_keepsOnlyTheVerifiedOnesOfTheOwnerOldestFirst() {
-        stored(7, "h1", 0); // unverified: supporting evidence, not validated
+        stored(7, "h1", 30); // unverified (medium risk): supporting evidence, not validated
         Certificate second = stored(7, "h2", 60).resolveDispute(true);
         stored(7, "h3", 60); // suspicious
         stored(8, "h4", 60).resolveDispute(true); // another student
@@ -111,7 +110,7 @@ class CredentialContextFacadeImplTest {
 
     @Test
     void getCertificate_exposesTheExtractedDataAndWhetherItIsEvidence() {
-        Certificate unverified = stored(7, "h1", 0);
+        Certificate unverified = stored(7, "h1", 30);
         Certificate suspicious = stored(7, "h2", 60);
         Certificate verified = stored(7, "h3", 60).resolveDispute(true);
 
@@ -121,8 +120,11 @@ class CredentialContextFacadeImplTest {
         assertThat(evidence.ocrText()).isEqualTo(unverified.getOcrText());
         assertThat(evidence.supportingEvidence()).isTrue();
         assertThat(evidence.validated()).isFalse();
+        assertThat(evidence.requiresReview()).isTrue();
+        assertThat(evidence.underReview()).isFalse();
 
         assertThat(facade.getCertificate(suspicious.getId()).orElseThrow().supportingEvidence()).isFalse();
+        assertThat(facade.getCertificate(suspicious.getId()).orElseThrow().requiresReview()).isFalse();
         assertThat(facade.getCertificate(verified.getId()).orElseThrow().validated()).isTrue();
     }
 

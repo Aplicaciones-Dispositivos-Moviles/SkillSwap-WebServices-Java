@@ -10,6 +10,10 @@ package com.innovify.skillswap.learningpathengine.interfaces.rest.resources;
  * @param assessmentEnabled whether the practical assessment of the node can be requested now (the node is
  *                          available and the path active); a locked node needs its prerequisites first
  * @param node              the node with its new state
+ * @param certificateStatus what the link did to the certificate (R4): Verified (low risk: the node is completed),
+ *                          UnderReview (medium risk: a verifier reviews it as a case of type Certificate) or
+ *                          Unverified (only linked as evidence)
+ * @param verificationCaseId the case opened for a medium-risk certificate; null otherwise
  */
 public record CertificateLinkResource(
         int pathNodeId,
@@ -17,5 +21,8 @@ public record CertificateLinkResource(
         double affinity,
         double threshold,
         boolean assessmentEnabled,
-        PathNodeResource node) {
+        PathNodeResource node,
+        @io.swagger.v3.oas.annotations.media.Schema(allowableValues = {"Verified", "UnderReview", "Unverified"})
+        String certificateStatus,
+        @io.swagger.v3.oas.annotations.media.Schema(nullable = true) Integer verificationCaseId) {
 }

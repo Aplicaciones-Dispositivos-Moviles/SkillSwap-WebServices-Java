@@ -35,6 +35,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.VerifierEnablementService;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * US37 end to end: a Verificador senior orders the reevaluation of an approved result (a passed attempt or an approved
@@ -52,6 +54,13 @@ class ReevaluationsIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     private WebApplicationContext context;
+
+    /** Enables verifiers as an approved final demonstration does (R1). */
+    @Autowired
+    private VerifierEnablementService verifierEnablement;
+
+    @Autowired
+    private TransactionOperations transactionOperations;
 
     @Autowired
     private UserRepository userRepository;
@@ -166,8 +175,7 @@ class ReevaluationsIntegrationTest extends PostgresIntegrationTest {
     /** The student completes the skill and becomes a verifier of it. */
     private void enroll(User student, String token) throws Exception {
         passAssessment(student, token);
-        MvcResult created = call(post(PROFILES), token, "{\"skillTag\":\"" + SKILL + "\"}");
-        assertThat(status(created)).as(body(created)).isEqualTo(201);
+        transactionOperations.executeWithoutResult(status -> verifierEnablement.enable(student.getId(), List.of(SKILL)));
     }
 
     /**

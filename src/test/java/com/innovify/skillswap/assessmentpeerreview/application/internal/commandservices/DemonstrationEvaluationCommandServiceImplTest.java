@@ -5,14 +5,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeDomainEventPublisher;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeFileStorage;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeFinalDemonstrationRepository;
+import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeLearningPathContextFacade;
+import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerificationCaseRepository;
+import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerifierProfileRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.TestMessages;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.CaseAssignmentServiceImpl;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.VerifierEnablementServiceImpl;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.AssessmentPeerReviewError;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.FinalDemonstration;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerificationCase;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ReviewFinalDemonstrationCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.SubmitDemonstrationVideoCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.FinalDemonstrationReviewed;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseStatus;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationModality;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationStatus;
+import com.innovify.skillswap.assessmentpeerreview.domain.services.DefaultVerifierMatcher;
 import com.innovify.skillswap.shared.application.Result;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,14 +42,22 @@ class DemonstrationEvaluationCommandServiceImplTest {
     private final FakeFinalDemonstrationRepository demonstrations = new FakeFinalDemonstrationRepository();
     private final FakeFileStorage storage = new FakeFileStorage();
     private final FakeDomainEventPublisher events = new FakeDomainEventPublisher();
+    private final FakeLearningPathContextFacade learningPath = new FakeLearningPathContextFacade();
+    private final FakeVerifierProfileRepository profiles = new FakeVerifierProfileRepository();
+    private final FakeVerificationCaseRepository cases = new FakeVerificationCaseRepository();
+    /** The assignments announced to the verifiers, kept apart from the events of the service under test. */
+    private final FakeDomainEventPublisher assignments = new FakeDomainEventPublisher();
     private DemonstrationEvaluationCommandServiceImpl service;
     private FinalDemonstration demonstration;
 
     @BeforeEach
     void setUp() {
         LocaleContextHolder.setLocale(Locale.US);
-        service = new DemonstrationEvaluationCommandServiceImpl(demonstrations, storage, events,
-                TransactionOperations.withoutTransaction(), TestMessages.source());
+        learningPath.addPath(5, STUDENT, true, "java", "sql");
+        service = new DemonstrationEvaluationCommandServiceImpl(demonstrations, storage, learningPath,
+                new VerifierEnablementServiceImpl(profiles,
+                        new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher(), assignments)),
+                events, TransactionOperations.withoutTransaction(), TestMessages.source());
         demonstration = demonstrations.save(new FinalDemonstration(STUDENT, 5, "java", VERIFIER,
                 DemonstrationModality.ADVANCED_PROJECT, Instant.now(), "Build a project that applies java."));
     }
@@ -227,6 +245,81 @@ class DemonstrationEvaluationCommandServiceImplTest {
         assertThat(events.published()).containsExactly(
                 new FinalDemonstrationReviewed(demonstration.getId(), STUDENT, VERIFIER, "java", 85, true));
         assertThat(demonstrations.lockedDemonstrations()).contains(demonstration.getId());
+    }
+
+    // ---------- Verifier enablement (R1) ----------
+
+    @Test
+    void review_approved_enablesTheStudentAsVerifierOfEverySkillOfThePath() {
+        upload(mp4(), "video/mp4");
+
+        review(VERIFIER, 85, "Well done.");
+
+        assertThat(profiles.profiles()).singleElement().satisfies(profile -> {
+            assertThat(profile.getVerifierUserId()).isEqualTo(STUDENT);
+            assertThat(profile.getSkillTags()).containsExactly("java", "sql");
+            assertThat(profile.isAvailable()).isTrue();
+            assertThat(profile.isVerified()).isTrue();
+        });
+    }
+
+    @Test
+    void review_approved_addsTheSkillsOfThePathToAnExistingProfile() {
+        VerifierProfile existing = profiles.save(new VerifierProfile(STUDENT, "docker"));
+        upload(mp4(), "video/mp4");
+
+        review(VERIFIER, 70, null);
+
+        assertThat(profiles.profiles()).containsExactly(existing);
+        assertThat(existing.getSkillTags()).containsExactly("docker", "java", "sql");
+    }
+
+    @Test
+    void review_approved_leavesARevokedProfileUntouched() {
+        VerifierProfile revoked = profiles.save(new VerifierProfile(STUDENT, "docker").revoke());
+        upload(mp4(), "video/mp4");
+
+        Result<FinalDemonstration> result = review(VERIFIER, 90, null);
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.value().getStatus()).isEqualTo(DemonstrationStatus.APPROVED);
+        assertThat(profiles.profiles()).containsExactly(revoked);
+        assertThat(revoked.getSkillTags()).containsExactly("docker");
+        assertThat(revoked.isVerified()).isFalse();
+    }
+
+    @Test
+    void review_approved_assignsThePendingCasesOfTheSkillsOfThePath() {
+        VerificationCase sql = cases.save(new VerificationCase(1, 3, 10, "sql", CaseType.QUIZ));
+        VerificationCase docker = cases.save(new VerificationCase(2, 3, 11, "docker", CaseType.QUIZ));
+        upload(mp4(), "video/mp4");
+
+        review(VERIFIER, 85, null);
+
+        assertThat(sql.getStatus()).isEqualTo(CaseStatus.ASSIGNED);
+        assertThat(sql.getVerifierUserId()).isEqualTo(STUDENT);
+        assertThat(docker.getStatus()).isEqualTo(CaseStatus.PENDING);
+        assertThat(assignments.published()).hasSize(1);
+    }
+
+    @Test
+    void review_rejected_enablesNobody() {
+        cases.save(new VerificationCase(1, 3, 10, "sql", CaseType.QUIZ));
+        upload(mp4(), "video/mp4");
+
+        review(VERIFIER, 40, "The demo does not run.");
+
+        assertThat(profiles.profiles()).isEmpty();
+        assertThat(assignments.published()).isEmpty();
+    }
+
+    @Test
+    void review_approved_whenEnablingFails_failsAndPublishesNothing() {
+        upload(mp4(), "video/mp4");
+        profiles.failOnSave(new DataAccessResourceFailureException("down"));
+
+        assertFailure(review(VERIFIER, 90, null), AssessmentPeerReviewError.DATABASE_ERROR);
+        assertThat(events.published()).isEmpty();
     }
 
     @Test

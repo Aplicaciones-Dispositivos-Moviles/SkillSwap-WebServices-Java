@@ -32,6 +32,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.VerifierEnablementService;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * The Assessment &amp; Peer Review API end to end: real security filter, JWT, services, Learning Path Engine and
@@ -49,6 +51,13 @@ class AssessmentPeerReviewApiIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     private WebApplicationContext context;
+
+    /** Enables verifiers as an approved final demonstration does (R1). */
+    @Autowired
+    private VerifierEnablementService verifierEnablement;
+
+    @Autowired
+    private TransactionOperations transactionOperations;
 
     @Autowired
     private UserRepository userRepository;
@@ -169,8 +178,7 @@ class AssessmentPeerReviewApiIntegrationTest extends PostgresIntegrationTest {
     /** The student completes the skill and becomes a verifier of it. */
     private void enroll(User student, String token) throws Exception {
         passAssessment(student, token);
-        MvcResult created = call(post(PROFILES), token, "{\"skillTag\":\"" + SKILL + "\"}");
-        assertThat(status(created)).as(body(created)).isEqualTo(201);
+        transactionOperations.executeWithoutResult(status -> verifierEnablement.enable(student.getId(), List.of(SKILL)));
     }
 
     private MvcResult getCase(String token, int caseId) throws Exception {
@@ -370,42 +378,13 @@ class AssessmentPeerReviewApiIntegrationTest extends PostgresIntegrationTest {
     // ---------- Verifier profiles ----------
 
     @Test
-    void createProfile_withoutCompletingTheSkill_returns409() throws Exception {
-        MvcResult result = call(post(PROFILES), bobToken, "{\"skillTag\":\"" + SKILL + "\"}");
-
-        assertThat(status(result)).isEqualTo(409);
-        assertThat(title(result)).isEqualTo("SkillNotCompleted");
-    }
-
-    @Test
-    void createProfile_afterCompletingTheSkill_returns201() throws Exception {
+    void createProfile_isNoLongerAvailable() throws Exception {
         passAssessment(bob, bobToken);
 
         MvcResult result = call(post(PROFILES), bobToken, "{\"skillTag\":\"" + SKILL + "\"}");
 
-        assertThat(status(result)).isEqualTo(201);
-        assertThat(result.getResponse().getHeader("Location")).isEqualTo(PROFILES + "/me");
-        assertThat((int) read(result, "$.verifierUserId")).isEqualTo(bob.getId());
-        assertThat((List<String>) read(result, "$.skillTags")).containsExactly(SKILL);
-        assertThat((Boolean) read(result, "$.available")).isTrue();
-    }
-
-    @Test
-    void createProfile_forTheSameSkillTwice_returns409() throws Exception {
-        enroll(bob, bobToken);
-
-        MvcResult result = call(post(PROFILES), bobToken, "{\"skillTag\":\"" + SKILL + "\"}");
-
-        assertThat(status(result)).isEqualTo(409);
-        assertThat(title(result)).isEqualTo("VerifierSkillAlreadyEnabled");
-    }
-
-    @Test
-    void createProfile_withoutASkill_returns400() throws Exception {
-        MvcResult result = call(post(PROFILES), bobToken, "{}");
-
-        assertThat(status(result)).isEqualTo(400);
-        assertThat(title(result)).isEqualTo("InvalidSkillTag");
+        assertThat(status(result)).isIn(404, 405);
+        assertThat(status(call(get(PROFILES + "/me"), bobToken, null))).isEqualTo(404);
     }
 
     @Test

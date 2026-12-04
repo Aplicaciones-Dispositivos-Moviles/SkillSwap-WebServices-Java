@@ -574,6 +574,23 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void review_approved_enablesTheStudentAsVerifierOfEverySkillOfThePath() throws Exception {
+        int id = demonstrationWithVideo();
+        List<String> pathSkills = learningPath.getPathCompletion(pathId).orElseThrow().skillTags();
+        assertThat(status(call(get("/api/v1/verifier-profiles/me"), anaToken, null))).isEqualTo(404);
+
+        assertThat(status(review(bobToken, id, "{\"score\":70}"))).isEqualTo(200);
+
+        MvcResult profile = call(get("/api/v1/verifier-profiles/me"), anaToken, null);
+        assertThat(status(profile)).as(body(profile)).isEqualTo(200);
+        assertThat((Integer) read(profile, "$.verifierUserId")).isEqualTo(ana.getId());
+        assertThat(JsonPath.<List<String>>read(body(profile), "$.skillTags"))
+                .containsExactlyInAnyOrderElementsOf(pathSkills);
+        assertThat((Boolean) read(profile, "$.available")).isTrue();
+        assertThat((Boolean) read(profile, "$.verified")).isTrue();
+    }
+
+    @Test
     void review_rejectsAndLetsTheStudentStartAgain() throws Exception {
         int id = demonstrationWithVideo();
 
@@ -582,6 +599,7 @@ class FinalDemonstrationsIntegrationTest extends PostgresIntegrationTest {
         assertThat(status(result)).as(body(result)).isEqualTo(200);
         assertThat((String) read(result, "$.status")).isEqualTo("Rejected");
         assertThat(status(start(anaToken, pathId, "SupervisedExam"))).isEqualTo(201);
+        assertThat(status(call(get("/api/v1/verifier-profiles/me"), anaToken, null))).isEqualTo(404);
     }
 
     @Test

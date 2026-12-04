@@ -176,6 +176,21 @@ class UserReportApiIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("R2 + R3: a founder with a reliability of 90 or more is senior for a report, without the Gold rank")
+    void report_goesToAFounderAsSenior_withoutTheGoldRank() throws Exception {
+        makeVerifier(bob);
+        makeVerifier(carla);
+        execute("UPDATE verifier_profiles SET founder = true WHERE verifier_user_id = " + carla.getId());
+        int caseId = caseResolvedByBob(ReviewDecision.REJECTED);
+
+        MvcResult result = call(post(CASES + "/" + caseId + "/report"), anaToken, REPORT);
+
+        assertThat(status(result)).as(body(result)).isEqualTo(201);
+        assertThat((Integer) read(result, "$.assignedVerifierUserId")).isEqualTo(carla.getId());
+        assertThat((Boolean) read(result, "$.assignedToSenior")).isTrue();
+    }
+
+    @Test
     @DisplayName("R3: only the student of the case can report it (403)")
     void report_byAnotherStudent_returns403() throws Exception {
         makeSenior(carla);

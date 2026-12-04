@@ -22,6 +22,7 @@ import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.Cas
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationModality;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationStatus;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDeadline;
 import com.innovify.skillswap.assessmentpeerreview.domain.services.DefaultVerifierMatcher;
 import com.innovify.skillswap.shared.application.Result;
 import java.time.Duration;
@@ -299,6 +300,20 @@ class DemonstrationEvaluationCommandServiceImplTest {
         assertThat(sql.getStatus()).isEqualTo(CaseStatus.ASSIGNED);
         assertThat(sql.getVerifierUserId()).isEqualTo(STUDENT);
         assertThat(docker.getStatus()).isEqualTo(CaseStatus.PENDING);
+        assertThat(assignments.published()).hasSize(1);
+    }
+
+    @Test
+    void review_approved_alsoAssignsAPendingCertificateCaseOfThePath() {
+        VerificationCase certificate = cases.save(VerificationCase.forCertificate(40, 3, 10, "sql",
+                ReviewDeadline.hours(48)));
+        upload(mp4(), "video/mp4");
+
+        review(VERIFIER, 85, null);
+
+        assertThat(certificate.getCaseType()).isEqualTo(CaseType.CERTIFICATE);
+        assertThat(certificate.getStatus()).isEqualTo(CaseStatus.ASSIGNED);
+        assertThat(certificate.getVerifierUserId()).isEqualTo(STUDENT);
         assertThat(assignments.published()).hasSize(1);
     }
 

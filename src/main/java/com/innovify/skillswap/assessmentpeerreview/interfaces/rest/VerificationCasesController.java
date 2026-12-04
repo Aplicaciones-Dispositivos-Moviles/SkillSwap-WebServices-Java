@@ -104,7 +104,8 @@ public class VerificationCasesController {
 
     /**
      * The student of the case attaches (or replaces) the link to their repository or portfolio while the case is
-     * open. 200; 400 (not an http or https link), 403, 404 or 409 (already resolved).
+     * open. 200; 400 (not an http or https link), 403, 404 or 409 (already resolved, or CaseEvidenceNotAccepted:
+     * a Certificate case, whose evidence is the certificate file).
      */
     @PutMapping("/{id:\\d+}/evidence")
     @PreAuthorize("hasRole('STUDENT')")

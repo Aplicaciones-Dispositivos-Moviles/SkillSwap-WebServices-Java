@@ -87,6 +87,10 @@ public class VerificationCaseCommandServiceImpl implements VerificationCaseComma
             if (!verificationCase.isOpen()) {
                 return failures.failure(AssessmentPeerReviewError.CASE_ALREADY_RESOLVED);
             }
+            // R4: the certificate file is the evidence of a Certificate case; another link would never be shown.
+            if (verificationCase.isCertificateCase()) {
+                return failures.failure(AssessmentPeerReviewError.CASE_EVIDENCE_NOT_ACCEPTED);
+            }
 
             try {
                 verificationCase.attachEvidence(command.evidenceUrl());

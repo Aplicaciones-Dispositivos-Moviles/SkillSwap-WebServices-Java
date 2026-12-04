@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.VerificationCaseRepository;
@@ -279,6 +280,23 @@ class CertificateRiskApiIntegrationTest extends PostgresIntegrationTest {
         // The rejection already rejected the certificate: the case is not appealed.
         assertThat(status(call(post("/api/v1/verification-cases/" + caseId + "/appeal"), anaToken, null)))
                 .isEqualTo(409);
+    }
+
+    @Test
+    @DisplayName("R4: the certificate is the evidence of its case, so the case takes no other link (409)")
+    void attachEvidence_toACertificateCase_returns409AndKeepsTheCertificateAsEvidence() throws Exception {
+        int certificateId = uploadMediumRisk();
+        int caseId = openCertificateCase(nodeId(), certificateId);
+
+        MvcResult result = call(put("/api/v1/verification-cases/" + caseId + "/evidence"), anaToken,
+                Map.of("evidenceUrl", "https://github.com/ana/redes"));
+
+        assertThat(status(result)).as(body(result)).isEqualTo(409);
+        assertThat((String) read(result, "$.title")).isEqualTo("CaseEvidenceNotAccepted");
+        assertThat(queryString("SELECT evidence_url FROM verification_cases WHERE id = " + caseId)).isNull();
+        MvcResult opened = call(get("/api/v1/verification-cases/" + caseId), veraToken, null);
+        assertThat((String) read(opened, "$.verificationCase.evidenceUrl")).isNotBlank()
+                .doesNotContain("github.com/ana/redes");
     }
 
     @Test

@@ -40,7 +40,10 @@ class ModerationDisputesMessagesTest {
         assertThat(Arrays.stream(ModerationDisputesError.values()).map(ErrorCodes::of)).containsExactly(
                 "None", "InvalidOutcome", "InvalidDisputeStatus", "ResolutionNotesRequired",
                 "ResolutionNotesTooLong", "DisputeNotFound", "NotAVerifier", "NotAssignedReviewer",
-                "DisputeAlreadyResolved", "CertificateNotSuspicious", "OperationCancelled", "DatabaseError",
+                "DisputeAlreadyResolved", "CertificateNotSuspicious", "ReportReasonRequired", "ReportReasonTooLong",
+                "CaseNotFound", "NotCaseOwner", "CaseNotResolved", "CaseAlreadyReported", "OwnDecisionNotReportable",
+                "OperationCancelled",
+                "DatabaseError",
                 "InternalServerError");
         assertThat(ModerationDisputesActionResultAssembler.toStatusFromError(ModerationDisputesError.INVALID_OUTCOME))
                 .isEqualTo(HttpStatus.BAD_REQUEST);
@@ -48,6 +51,8 @@ class ModerationDisputesMessagesTest {
                 ModerationDisputesError.NOT_ASSIGNED_REVIEWER)).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(ModerationDisputesActionResultAssembler.toStatusFromError(
                 ModerationDisputesError.DISPUTE_ALREADY_RESOLVED)).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(ModerationDisputesActionResultAssembler.toStatusFromError(
+                ModerationDisputesError.OWN_DECISION_NOT_REPORTABLE)).isEqualTo(HttpStatus.CONFLICT);
         assertThat(ModerationDisputesActionResultAssembler.toStatusFromError(
                 ModerationDisputesError.DISPUTE_NOT_FOUND)).isEqualTo(HttpStatus.NOT_FOUND);
     }

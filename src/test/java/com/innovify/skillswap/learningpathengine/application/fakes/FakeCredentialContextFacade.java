@@ -80,6 +80,11 @@ public class FakeCredentialContextFacade implements CredentialContextFacade {
         return details.stream().filter(certificate -> certificate.id() == certificateId).findFirst();
     }
 
+    @Override
+    public Optional<CertificateEvidence> reassessCertificateRisk(int certificateId) {
+        return getCertificate(certificateId);
+    }
+
     private void failIfConfigured() {
         if (exceptionToThrow != null) {
             throw exceptionToThrow;
@@ -102,5 +107,20 @@ public class FakeCredentialContextFacade implements CredentialContextFacade {
     public List<com.innovify.skillswap.credentialverification.application.acl.CertificateMatchView>
             getCertificateMatches(int certificateId) {
         return List.of();
+    }
+
+    /** The certificates sent to a review as a case, and the decisions applied to them, in order. */
+    public final List<String> reviewCalls = new ArrayList<>();
+
+    @Override
+    public com.innovify.skillswap.credentialverification.application.acl.CertificateReviewOutcome startCertificateReview(int certificateId) {
+        reviewCalls.add("start:" + certificateId);
+        return com.innovify.skillswap.credentialverification.application.acl.CertificateReviewOutcome.RESOLVED;
+    }
+
+    @Override
+    public com.innovify.skillswap.credentialverification.application.acl.CertificateReviewOutcome resolveCertificateReview(int certificateId, boolean approved, String reason) {
+        reviewCalls.add((approved ? "approve:" : "reject:") + certificateId);
+        return com.innovify.skillswap.credentialverification.application.acl.CertificateReviewOutcome.RESOLVED;
     }
 }

@@ -25,6 +25,14 @@ public interface CredentialContextFacade {
     /** A certificate, whatever its owner and status; empty when it does not exist. */
     Optional<CertificateEvidence> getCertificate(int certificateId);
 
+    /**
+     * The certificate after calculating its risk again when it was stored Unverified before risk routing (R4), so it
+     * follows the same rules as a new one; any other certificate is returned as it is. Empty when it does not exist.
+     *
+     * @throws IllegalStateException when the reassessment could not be saved
+     */
+    Optional<CertificateEvidence> reassessCertificateRisk(int certificateId);
+
     /** The data a verifier reviews to decide on a certificate; empty when it does not exist. */
     Optional<CertificateReviewView> getCertificateForReview(int certificateId);
 
@@ -43,6 +51,25 @@ public interface CredentialContextFacade {
      * failure is reported.
      */
     CertificateReviewOutcome resolveSuspiciousCertificate(int certificateId, boolean authentic, String reason);
+
+    /**
+     * A medium-risk certificate linked to a node goes to a verifier as a case (R4): Unverified to UnderReview. It
+     * joins the transaction of the caller, if any, and never throws.
+     *
+     * @return RESOLVED when it is now under review; NOT_SUSPICIOUS when it is not an Unverified certificate of
+     *         medium risk; NOT_FOUND or FAILED otherwise
+     */
+    CertificateReviewOutcome startCertificateReview(int certificateId);
+
+    /**
+     * Applies the decision of the verifier of the case of a medium-risk certificate (R4): approved moves it to
+     * Verified, otherwise to Rejected with the reason, sent to the student with the push notification. It joins the
+     * transaction of the caller, if any, and never throws.
+     *
+     * @return RESOLVED when it is now Verified or Rejected; NOT_SUSPICIOUS when it is not under review; NOT_FOUND or
+     *         FAILED otherwise
+     */
+    CertificateReviewOutcome resolveCertificateReview(int certificateId, boolean approved, String reason);
 
     /**
      * The certifications most uploaded: the courses of the certificates created from {@code from} (inclusive) until

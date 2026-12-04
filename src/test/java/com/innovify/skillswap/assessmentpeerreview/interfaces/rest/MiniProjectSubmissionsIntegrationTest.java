@@ -45,6 +45,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.VerifierEnablementService;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * US19 end to end: the student generates the mini-project of a node and delivers its repository. Real security,
@@ -58,6 +60,13 @@ class MiniProjectSubmissionsIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     private WebApplicationContext context;
+
+    /** Enables verifiers as an approved final demonstration does (R1). */
+    @Autowired
+    private VerifierEnablementService verifierEnablement;
+
+    @Autowired
+    private TransactionOperations transactionOperations;
 
     @Autowired
     private UserRepository userRepository;
@@ -194,8 +203,8 @@ class MiniProjectSubmissionsIntegrationTest extends PostgresIntegrationTest {
         MvcResult attempt = call(post("/api/v1/assessment-attempts"), token,
                 "{\"blueprintId\":" + view.blueprintId() + ",\"selectedAnswers\":" + answers + "}");
         assertThat(status(attempt)).as(body(attempt)).isEqualTo(201);
-        MvcResult profile = call(post("/api/v1/verifier-profiles"), token, "{\"skillTag\":\"" + SKILL + "\"}");
-        assertThat(status(profile)).as(body(profile)).isEqualTo(201);
+        transactionOperations.executeWithoutResult(status -> verifierEnablement.enable(student.getId(),
+                List.of(SKILL)));
     }
 
     /** The delivery of the mini-project, as stored after its preliminary evaluation. */

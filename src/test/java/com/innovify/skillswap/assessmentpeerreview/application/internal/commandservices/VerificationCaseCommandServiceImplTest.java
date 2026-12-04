@@ -3,20 +3,21 @@ package com.innovify.skillswap.assessmentpeerreview.application.internal.command
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeDomainEventPublisher;
+import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeLearningPathContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeReviewDeadlinePolicyRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeSubscriptionContextFacade;
-import com.innovify.skillswap.assessmentpeerreview.application.internal.ReviewDeadlineResolver;
-import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeLearningPathContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerificationCaseRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerifierProfileRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.TestMessages;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.CaseAssignmentServiceImpl;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.ReviewDeadlineResolver;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.AssessmentPeerReviewError;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerificationCase;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
-import com.innovify.skillswap.assessmentpeerreview.application.internal.CaseAssignmentServiceImpl;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.AppealVerificationCaseCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.AttachCaseEvidenceCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ResolveVerificationCaseCommand;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseAssigned;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseResolved;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseStatus;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
@@ -41,6 +42,10 @@ class VerificationCaseCommandServiceImplTest {
     private static final String EVIDENCE_URL = "https://github.com/student/project";
 
     private final FakeVerificationCaseRepository cases = new FakeVerificationCaseRepository();
+
+    /** The assignments announced to the verifiers, kept apart from the events of the service under test. */
+
+    private final FakeDomainEventPublisher assignments = new FakeDomainEventPublisher();
     private final FakeVerifierProfileRepository profiles = new FakeVerifierProfileRepository();
     private final FakeLearningPathContextFacade learningPath = new FakeLearningPathContextFacade();
     private final FakeDomainEventPublisher events = new FakeDomainEventPublisher();
@@ -48,12 +53,15 @@ class VerificationCaseCommandServiceImplTest {
     private final FakeSubscriptionContextFacade plans = new FakeSubscriptionContextFacade();
     private VerificationCaseCommandServiceImpl service;
 
+    private final com.innovify.skillswap.learningpathengine.application.fakes.FakeCredentialContextFacade credentials =
+            new com.innovify.skillswap.learningpathengine.application.fakes.FakeCredentialContextFacade();
+
     @BeforeEach
     void setUp() {
         LocaleContextHolder.setLocale(Locale.US);
         service = new VerificationCaseCommandServiceImpl(cases, profiles,
-                new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher()), learningPath,
-                new ReviewDeadlineResolver(policies, plans), events, TransactionOperations.withoutTransaction(),
+                new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher(), assignments), learningPath,
+                credentials, new ReviewDeadlineResolver(policies, plans), events, TransactionOperations.withoutTransaction(),
                 TestMessages.source());
     }
 
@@ -540,5 +548,41 @@ class VerificationCaseCommandServiceImplTest {
         assertThat(reassign(onTime.getId()).value().isAssignedTo(VERIFIER_ID)).isTrue();
         assertThat(reassign(99).error()).isEqualTo(AssessmentPeerReviewError.CASE_NOT_FOUND);
         assertThat(events.published()).isEmpty();
+    }
+
+    // ---------- Push notification to the verifier (S6) ----------
+
+    @Test
+    void reassign_anOverdueCase_announcesItToTheNewVerifierOnly() {
+        addVerifier(VERIFIER_ID);
+        addVerifier(3);
+        VerificationCase overdue = addOverdueCase(VERIFIER_ID);
+
+        reassign(overdue.getId());
+
+        assertThat(assignments.published()).containsExactly(new VerificationCaseAssigned(overdue.getId(), 3,
+                "http-basics", CaseType.QUIZ, overdue.getReviewDueAt()));
+    }
+
+    @Test
+    void reassign_withoutAnotherVerifier_announcesNothing() {
+        addVerifier(VERIFIER_ID);
+        VerificationCase overdue = addOverdueCase(VERIFIER_ID);
+
+        reassign(overdue.getId());
+
+        assertThat(assignments.published()).isEmpty();
+    }
+
+    @Test
+    void appeal_announcesTheCaseToTheNewVerifier() {
+        VerificationCase verificationCase = addRejectedCase();
+        addVerifier(VERIFIER_ID);
+        addVerifier(3);
+
+        appeal(verificationCase.getId(), STUDENT_ID);
+
+        assertThat(assignments.published()).containsExactly(new VerificationCaseAssigned(verificationCase.getId(),
+                3, "http-basics", CaseType.QUIZ, verificationCase.getReviewDueAt()));
     }
 }

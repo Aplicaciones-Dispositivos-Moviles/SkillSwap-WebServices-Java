@@ -10,6 +10,7 @@ import com.innovify.skillswap.assessmentpeerreview.domain.model.queries.GetVerif
 import com.innovify.skillswap.assessmentpeerreview.domain.model.queries.GetVerificationCasesByVerifierQuery;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.AssessmentAttemptRepository;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.VerificationCaseRepository;
+import com.innovify.skillswap.credentialverification.application.acl.CredentialContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.BlueprintQuestionView;
 import com.innovify.skillswap.learningpathengine.application.acl.BlueprintView;
 import com.innovify.skillswap.learningpathengine.application.acl.LearningPathContextFacade;
@@ -23,13 +24,26 @@ public class VerificationCaseQueryServiceImpl implements VerificationCaseQuerySe
     private final VerificationCaseRepository caseRepository;
     private final AssessmentAttemptRepository attemptRepository;
     private final LearningPathContextFacade learningPathFacade;
+    private final CredentialContextFacade credentialFacade;
 
     public VerificationCaseQueryServiceImpl(VerificationCaseRepository caseRepository,
                                             AssessmentAttemptRepository attemptRepository,
-                                            LearningPathContextFacade learningPathFacade) {
+                                            LearningPathContextFacade learningPathFacade,
+                                            CredentialContextFacade credentialFacade) {
         this.caseRepository = caseRepository;
         this.attemptRepository = attemptRepository;
         this.learningPathFacade = learningPathFacade;
+        this.credentialFacade = credentialFacade;
+    }
+
+    @Override
+    public String evidenceUrlOf(VerificationCase verificationCase) {
+        if (!verificationCase.isCertificateCase() || verificationCase.getCertificateId() == null) {
+            return verificationCase.getEvidenceUrl();
+        }
+        return credentialFacade.getCertificateForReview(verificationCase.getCertificateId())
+                .map(certificate -> certificate.fileUrl())
+                .orElse(null);
     }
 
     @Override

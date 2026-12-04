@@ -55,7 +55,8 @@ class AssessmentRetakeAndCertificateConditionTest {
 
     private AssessmentBlueprintCommandServiceImpl service(boolean requireLinkedCertificate) {
         return new AssessmentBlueprintCommandServiceImpl(paths, blueprints, generator,
-                TransactionOperations.withoutTransaction(), messages, requireLinkedCertificate);
+                TransactionOperations.withoutTransaction(), messages, requireLinkedCertificate,
+                (studentId, nodeId) -> java.util.Optional.empty());
     }
 
     private Result<AssessmentBlueprint> generate() {

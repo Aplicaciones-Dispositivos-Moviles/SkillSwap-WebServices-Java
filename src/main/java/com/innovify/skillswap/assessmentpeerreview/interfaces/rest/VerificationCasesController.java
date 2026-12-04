@@ -4,6 +4,7 @@ import com.innovify.skillswap.assessmentpeerreview.application.commandservices.V
 import com.innovify.skillswap.assessmentpeerreview.application.queryservices.VerificationCaseQueryService;
 import com.innovify.skillswap.assessmentpeerreview.application.queryservices.VerifierProfileQueryService;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.AssessmentPeerReviewError;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerificationCase;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.AppealVerificationCaseCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.AttachCaseEvidenceCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ResolveVerificationCaseCommand;
@@ -73,7 +74,7 @@ public class VerificationCasesController {
         }
 
         var cases = queryService.handle(new GetVerificationCasesByVerifierQuery(actor.getId())).stream()
-                .map(AssessmentPeerReviewResourceAssemblers::toResource)
+                .map(this::toResource)
                 .toList();
         return ResponseEntity.ok(cases);
     }
@@ -97,12 +98,14 @@ public class VerificationCasesController {
         if (!isParty) {
             return AssessmentPeerReviewErrorResponses.of(messageSource, AssessmentPeerReviewError.NOT_CASE_OWNER);
         }
-        return ResponseEntity.ok(AssessmentPeerReviewResourceAssemblers.toResource(detail.get()));
+        return ResponseEntity.ok(AssessmentPeerReviewResourceAssemblers.toResource(detail.get(),
+                queryService.evidenceUrlOf(verificationCase)));
     }
 
     /**
      * The student of the case attaches (or replaces) the link to their repository or portfolio while the case is
-     * open. 200; 400 (not an http or https link), 403, 404 or 409 (already resolved).
+     * open. 200; 400 (not an http or https link), 403, 404 or 409 (already resolved, or CaseEvidenceNotAccepted:
+     * a Certificate case, whose evidence is the certificate file).
      */
     @PutMapping("/{id:\\d+}/evidence")
     @PreAuthorize("hasRole('STUDENT')")
@@ -113,7 +116,7 @@ public class VerificationCasesController {
         String url = resource == null || resource.evidenceUrl() == null ? "" : resource.evidenceUrl();
         var result = commandService.handle(new AttachCaseEvidenceCommand(id, actor.getId(), url));
         return AssessmentPeerReviewActionResultAssembler.toResponse(result,
-                verificationCase -> ResponseEntity.ok(AssessmentPeerReviewResourceAssemblers.toResource(verificationCase)));
+                verificationCase -> ResponseEntity.ok(toResource(verificationCase)));
     }
 
     /**
@@ -132,7 +135,7 @@ public class VerificationCasesController {
 
         var result = commandService.handle(new ResolveVerificationCaseCommand(id, actor.getId(), decision, notes));
         return AssessmentPeerReviewActionResultAssembler.toResponse(result,
-                verificationCase -> ResponseEntity.ok(AssessmentPeerReviewResourceAssemblers.toResource(verificationCase)));
+                verificationCase -> ResponseEntity.ok(toResource(verificationCase)));
     }
 
     /**
@@ -147,6 +150,12 @@ public class VerificationCasesController {
     public ResponseEntity<?> appeal(@PathVariable int id, @AuthenticationPrincipal User actor) {
         var result = commandService.handle(new AppealVerificationCaseCommand(id, actor.getId()));
         return AssessmentPeerReviewActionResultAssembler.toResponse(result,
-                verificationCase -> ResponseEntity.ok(AssessmentPeerReviewResourceAssemblers.toResource(verificationCase)));
+                verificationCase -> ResponseEntity.ok(toResource(verificationCase)));
+    }
+
+    /** The case with the evidence to show: for a Certificate case, a fresh temporary link to the certificate file. */
+    private VerificationCaseResource toResource(VerificationCase verificationCase) {
+        return AssessmentPeerReviewResourceAssemblers.toResource(verificationCase,
+                queryService.evidenceUrlOf(verificationCase));
     }
 }

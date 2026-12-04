@@ -20,8 +20,6 @@ import org.springframework.transaction.support.TransactionOperations;
 
 class FinalDemonstrationPersistenceTest extends PostgresIntegrationTest {
 
-    private static final Instant IN_TWO_DAYS = Instant.now().plus(Duration.ofDays(2));
-
     @Autowired
     private FinalDemonstrationRepository demonstrations;
 
@@ -30,7 +28,14 @@ class FinalDemonstrationPersistenceTest extends PostgresIntegrationTest {
 
     private FinalDemonstration add(int studentId, int pathId, int verifierId) {
         return demonstrations.save(new FinalDemonstration(studentId, pathId, "java", verifierId,
-                DemonstrationModality.ADVANCED_PROJECT, IN_TWO_DAYS));
+                DemonstrationModality.ADVANCED_PROJECT, Instant.now(), "Build a project that applies java."));
+    }
+
+    /** A demonstration whose deadline passed a minute ago without a video. */
+    private FinalDemonstration addOverdue(int studentId, int pathId, int verifierId) {
+        return demonstrations.save(new FinalDemonstration(studentId, pathId, "java", verifierId,
+                DemonstrationModality.SUPERVISED_EXAM, Instant.now().minus(Duration.ofHours(24).plusMinutes(1)),
+                "Solve it."));
     }
 
     @Test
@@ -45,7 +50,46 @@ class FinalDemonstrationPersistenceTest extends PostgresIntegrationTest {
         FinalDemonstration loaded = demonstrations.findById(saved.getId()).orElseThrow();
         assertThat(loaded.getModality()).isEqualTo(DemonstrationModality.ADVANCED_PROJECT);
         assertThat(loaded.getStatus()).isEqualTo(DemonstrationStatus.SCHEDULED);
-        assertThat(loaded.getScheduledAt()).isEqualTo(saved.getScheduledAt());
+        assertThat(loaded.getStartedAt()).isEqualTo(saved.getStartedAt());
+        assertThat(loaded.getDueAt()).isEqualTo(saved.getStartedAt().plus(Duration.ofDays(3)));
+        assertThat(loaded.getInstructions()).isEqualTo("Build a project that applies java.");
+    }
+
+    @Test
+    void expiredDemonstration_isStoredAndLetsThePathStartAnother() throws SQLException {
+        FinalDemonstration overdue = addOverdue(1, 5, 9);
+        overdue.expire(Instant.now());
+        demonstrations.save(overdue);
+
+        assertThat(queryString("SELECT status FROM final_demonstrations WHERE id = " + overdue.getId()))
+                .isEqualTo("Expired");
+        assertThat(demonstrations.findById(overdue.getId()).orElseThrow().getStatus())
+                .isEqualTo(DemonstrationStatus.EXPIRED);
+        assertThat(demonstrations.findBlockingByLearningPathId(5)).isEmpty();
+        assertThat(add(1, 5, 10).getId()).isNotNull();
+    }
+
+    @Test
+    void findOverdueIds_listsOnlyTheScheduledDemonstrationsPastTheirDeadline() {
+        FinalDemonstration overdue = addOverdue(1, 5, 9);
+        add(2, 6, 9);
+        FinalDemonstration expired = addOverdue(3, 7, 9);
+        expired.expire(Instant.now());
+        demonstrations.save(expired);
+
+        assertThat(demonstrations.findOverdueIds(Instant.now())).containsExactly(overdue.getId());
+    }
+
+    @Test
+    void queries_leaveExpiredDemonstrationsOutOfTheVerifierListAndTheWorkload() {
+        FinalDemonstration active = add(1, 5, 9);
+        FinalDemonstration expired = addOverdue(2, 6, 9);
+        expired.expire(Instant.now());
+        demonstrations.save(expired);
+
+        assertThat(demonstrations.findByVerifierUserId(9)).extracting(FinalDemonstration::getId)
+                .containsExactly(active.getId());
+        assertThat(demonstrations.countActiveByVerifierUserIds(List.of(9))).containsEntry(9, 1);
     }
 
     @Test
@@ -69,8 +113,9 @@ class FinalDemonstrationPersistenceTest extends PostgresIntegrationTest {
     @Test
     void studentCannotBeTheVerifier_inTheDatabaseToo() {
         assertThatThrownBy(() -> execute("INSERT INTO final_demonstrations (student_id, learning_path_id, skill_tag, "
-                + "verifier_user_id, modality, scheduled_at, status, created_at, updated_at) "
-                + "VALUES (3, 5, 'java', 3, 'AdvancedProject', now(), 'Scheduled', now(), now())"))
+                + "verifier_user_id, modality, started_at, due_at, instructions, status, created_at, updated_at) "
+                + "VALUES (3, 5, 'java', 3, 'AdvancedProject', now(), now() + interval '3 days', 'x', 'Scheduled', "
+                + "now(), now())"))
                 .isInstanceOf(SQLException.class);
     }
 

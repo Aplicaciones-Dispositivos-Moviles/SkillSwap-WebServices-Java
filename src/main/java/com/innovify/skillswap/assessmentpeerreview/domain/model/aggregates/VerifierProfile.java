@@ -62,6 +62,13 @@ public class VerifierProfile {
     @Column(name = "suspended_by")
     private Integer suspendedBy;
 
+    /**
+     * Whether the verifier is one of the founders the team enabled by hand when the platform started (R2). It is
+     * only set once, directly in the database (see docs/founding-verifiers.md); no command changes it.
+     */
+    @Column(name = "founder", nullable = false)
+    private boolean founder;
+
     /** Required by JPA. */
     protected VerifierProfile() {
     }
@@ -125,6 +132,11 @@ public class VerifierProfile {
 
     public String getSuspensionReason() {
         return suspensionReason;
+    }
+
+    /** Whether the verifier is a founder: a Verificador senior without the Gold rank while their reliability is 90+. */
+    public boolean isFounder() {
+        return founder;
     }
 
     /** The user id of the senior who suspended the verifier; null when it is not suspended. */

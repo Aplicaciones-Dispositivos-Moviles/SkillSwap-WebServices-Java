@@ -143,10 +143,11 @@ class LearningPathServicesIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     void declare_linksAnExistingCertificateToTheNodeOfItsCourse() {
+        // Medium risk (R4): Unverified until a verifier reviews it, so it is only linked as evidence.
         Certificate certificate = new Certificate(STUDENT, "file-hash", "ref/file-hash")
                 .applyExtractedData(null, "Coursera", "REST API fundamentals", null, null, null, null, null, null,
                         "")
-                .assessRisk(new RiskAssessment(0));
+                .assessRisk(new RiskAssessment(30));
         int certificateId = certificates.save(certificate).getId();
 
         declare(REST_AND_JWT);
@@ -157,6 +158,23 @@ class LearningPathServicesIntegrationTest extends PostgresIntegrationTest {
         assertThat(linked.get(0).getSkillTag()).isEqualTo("rest-api-design");
         assertThat(linked.get(0).getLinkedCertificateId()).isEqualTo(certificateId);
         assertThat(linked.get(0).getStatus()).isEqualTo(NodeStatus.LOCKED);
+    }
+
+    @Test
+    void declare_withALowRiskCertificate_completesTheNodeOfItsCourse() {
+        // Low risk (R4): Verified on its own, so it counts as the skill already demonstrated.
+        Certificate certificate = new Certificate(STUDENT, "file-hash", "ref/file-hash")
+                .applyExtractedData(null, "Coursera", "REST API fundamentals", null, null, null, null, null, null,
+                        "")
+                .assessRisk(new RiskAssessment(0));
+        int certificateId = certificates.save(certificate).getId();
+
+        declare(REST_AND_JWT);
+
+        PathNode rest = pathOf().getNodes().stream()
+                .filter(n -> n.getSkillTag().equals("rest-api-design")).findFirst().orElseThrow();
+        assertThat(rest.getLinkedCertificateId()).isEqualTo(certificateId);
+        assertThat(rest.getStatus()).isEqualTo(NodeStatus.COMPLETED);
     }
 
     // ---------- Assessments ----------

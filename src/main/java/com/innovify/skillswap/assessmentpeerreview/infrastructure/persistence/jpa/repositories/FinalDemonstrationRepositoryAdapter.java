@@ -3,6 +3,7 @@ package com.innovify.skillswap.assessmentpeerreview.infrastructure.persistence.j
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.FinalDemonstration;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationStatus;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.FinalDemonstrationRepository;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -57,8 +58,13 @@ public class FinalDemonstrationRepositoryAdapter implements FinalDemonstrationRe
 
     @Override
     public List<FinalDemonstration> findByVerifierUserId(int verifierUserId) {
-        return jpaRepository.findByVerifierUserIdAndStatusNotOrderByScheduledAtAscIdAsc(verifierUserId,
-                DemonstrationStatus.CANCELLED);
+        return jpaRepository.findByVerifierUserIdAndStatusNotInOrderByDueAtAscIdAsc(verifierUserId,
+                List.of(DemonstrationStatus.CANCELLED, DemonstrationStatus.EXPIRED));
+    }
+
+    @Override
+    public List<Integer> findOverdueIds(Instant now) {
+        return jpaRepository.findIdsByStatusAndDueAtBefore(DemonstrationStatus.SCHEDULED, now);
     }
 
     @Override

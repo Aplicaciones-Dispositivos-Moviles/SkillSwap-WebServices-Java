@@ -3,6 +3,7 @@ package com.innovify.skillswap.assessmentpeerreview.application.internal.command
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeAssessmentAttemptRepository;
+import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeDomainEventPublisher;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeLearningPathContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeReevaluationRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeReviewDeadlinePolicyRepository;
@@ -50,6 +51,8 @@ class ReevaluationCommandServiceImplTest {
 
     private final FakeAssessmentAttemptRepository attempts = new FakeAssessmentAttemptRepository();
     private final FakeVerificationCaseRepository cases = new FakeVerificationCaseRepository();
+    /** The assignments announced to the verifiers, kept apart from the events of the service under test. */
+    private final FakeDomainEventPublisher assignments = new FakeDomainEventPublisher();
     private final FakeVerifierProfileRepository profiles = new FakeVerifierProfileRepository();
     private final FakeReevaluationRepository reevaluations = new FakeReevaluationRepository();
     private final FakeLearningPathContextFacade learningPath = new FakeLearningPathContextFacade();
@@ -62,6 +65,11 @@ class ReevaluationCommandServiceImplTest {
     void setUp() {
         LocaleContextHolder.setLocale(Locale.US);
         ReputationContextFacade reputation = new ReputationContextFacade() {
+            @Override
+            public void applySanction(int verifierUserId) {
+                throw new UnsupportedOperationException("Not used by these tests.");
+            }
+
             @Override
             public boolean isSeniorVerifier(int userId) {
                 return seniors.contains(userId);
@@ -78,7 +86,7 @@ class ReevaluationCommandServiceImplTest {
             }
         };
         service = new ReevaluationCommandServiceImpl(attempts, cases, profiles, reevaluations, reputation,
-                learningPath, new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher()),
+                learningPath, new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher(), assignments),
                 new ReviewDeadlineResolver(policies, plans), TransactionOperations.withoutTransaction(),
                 TestMessages.source());
         // The senior is enabled for another skill, so they are never a candidate for the cases of these tests.

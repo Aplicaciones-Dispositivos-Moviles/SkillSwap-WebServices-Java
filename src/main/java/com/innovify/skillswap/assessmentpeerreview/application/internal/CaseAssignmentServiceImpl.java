@@ -2,10 +2,12 @@ package com.innovify.skillswap.assessmentpeerreview.application.internal;
 
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerificationCase;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseAssigned;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.VerificationCaseRepository;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.VerifierProfileRepository;
 import com.innovify.skillswap.assessmentpeerreview.domain.services.VerifierCandidate;
 import com.innovify.skillswap.assessmentpeerreview.domain.services.VerifierMatcher;
+import com.innovify.skillswap.shared.domain.events.DomainEventPublisher;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,13 +22,16 @@ public class CaseAssignmentServiceImpl implements CaseAssignmentService {
     private final VerifierProfileRepository profileRepository;
     private final VerificationCaseRepository caseRepository;
     private final VerifierMatcher verifierMatcher;
+    private final DomainEventPublisher eventPublisher;
 
     public CaseAssignmentServiceImpl(VerifierProfileRepository profileRepository,
                                      VerificationCaseRepository caseRepository,
-                                     VerifierMatcher verifierMatcher) {
+                                     VerifierMatcher verifierMatcher,
+                                     DomainEventPublisher eventPublisher) {
         this.profileRepository = profileRepository;
         this.caseRepository = caseRepository;
         this.verifierMatcher = verifierMatcher;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -85,10 +90,20 @@ public class CaseAssignmentServiceImpl implements CaseAssignmentService {
                 if (!tryAssign(verificationCase)) {
                     continue;
                 }
-                caseRepository.save(verificationCase);
+                announceAssignment(caseRepository.save(verificationCase));
                 assigned++;
             }
         }
         return assigned;
+    }
+
+    /** Inside a transaction the publisher runs the handlers after the commit, so nothing is announced on a rollback. */
+    @Override
+    public void announceAssignment(VerificationCase stored) {
+        if (stored.getVerifierUserId() == null) {
+            return;
+        }
+        eventPublisher.publish(new VerificationCaseAssigned(stored.getId(), stored.getVerifierUserId(),
+                stored.getSkillTag(), stored.getCaseType(), stored.getReviewDueAt()));
     }
 }

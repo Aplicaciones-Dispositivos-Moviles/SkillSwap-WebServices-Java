@@ -1,5 +1,6 @@
 package com.innovify.skillswap.reputation.application.internal.queryservices;
 
+import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.acl.AssessmentMetricsContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.acl.SkillDifficultyView;
 import com.innovify.skillswap.assessmentpeerreview.application.acl.SubTopicDifficultyView;
@@ -66,6 +67,7 @@ public class PlatformMetricsQueryServiceImpl implements PlatformMetricsQueryServ
     private final CredentialContextFacade credentialFacade;
     private final AssessmentMetricsContextFacade assessmentFacade;
     private final IamContextFacade iamFacade;
+    private final VerifierProfileContextFacade verifierProfileFacade;
     private final MessageSource messageSource;
     private final Clock clock;
 
@@ -74,13 +76,16 @@ public class PlatformMetricsQueryServiceImpl implements PlatformMetricsQueryServ
                                            SkillCatalogContextFacade skillCatalogFacade,
                                            CredentialContextFacade credentialFacade,
                                            AssessmentMetricsContextFacade assessmentFacade,
-                                           IamContextFacade iamFacade, MessageSource messageSource, Clock clock) {
+                                           IamContextFacade iamFacade,
+                                           VerifierProfileContextFacade verifierProfileFacade,
+                                           MessageSource messageSource, Clock clock) {
         this.reliabilityRepository = reliabilityRepository;
         this.learningPathFacade = learningPathFacade;
         this.skillCatalogFacade = skillCatalogFacade;
         this.credentialFacade = credentialFacade;
         this.assessmentFacade = assessmentFacade;
         this.iamFacade = iamFacade;
+        this.verifierProfileFacade = verifierProfileFacade;
         this.messageSource = messageSource;
         this.clock = clock;
     }
@@ -184,6 +189,7 @@ public class PlatformMetricsQueryServiceImpl implements PlatformMetricsQueryServ
             Comparator<VerifierReliability> comparator = (order.equals("asc") ? byScore : byScore.reversed())
                     .thenComparingInt(VerifierReliability::getVerifierUserId);
 
+            Set<Integer> founders = verifierProfileFacade.findFounderUserIds();
             List<VerifierMetrics.VerifierMetric> verifiers = reliabilityRepository.findAll().stream()
                     .sorted(comparator)
                     .map(reliability -> {
@@ -192,7 +198,8 @@ public class PlatformMetricsQueryServiceImpl implements PlatformMetricsQueryServ
                                 iamFacade.getRegisteredFullName(reliability.getVerifierUserId()).orElse(null),
                                 reliability.getScore().value(), reliability.getRank().value(),
                                 reliability.getResolvedCasesCount(), reliability.getOverturnedDecisionsCount(),
-                                reliability.getMissedDeadlinesCount(), reliability.isSeniorVerifier(),
+                                reliability.getMissedDeadlinesCount(),
+                                reliability.isSeniorVerifier(founders.contains(reliability.getVerifierUserId())),
                                 verifierActivity != null && verifierActivity.suspended(),
                                 verifierActivity == null ? null : verifierActivity.averageResolutionHours());
                     })
@@ -206,7 +213,7 @@ public class PlatformMetricsQueryServiceImpl implements PlatformMetricsQueryServ
 
     private boolean isSenior(int userId) {
         return reliabilityRepository.findByVerifierUserId(userId)
-                .map(VerifierReliability::isSeniorVerifier)
+                .map(reliability -> reliability.isSeniorVerifier(verifierProfileFacade.isFounder(userId)))
                 .orElse(false);
     }
 

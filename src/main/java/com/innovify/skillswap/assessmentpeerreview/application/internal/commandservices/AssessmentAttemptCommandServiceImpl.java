@@ -1,5 +1,8 @@
 package com.innovify.skillswap.assessmentpeerreview.application.internal.commandservices;
 
+import java.util.Map;
+import com.innovify.skillswap.assessmentpeerreview.application.acl.QuizRetryContextFacadeImpl;
+import com.innovify.skillswap.assessmentpeerreview.application.acl.QuizRetryContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.commandservices.AssessmentAttemptCommandService;
 import com.innovify.skillswap.assessmentpeerreview.application.commandservices.EscalationLimitReached;
 import com.innovify.skillswap.assessmentpeerreview.application.commandservices.SubmitAssessmentAttemptOutcome;
@@ -56,6 +59,7 @@ public class AssessmentAttemptCommandServiceImpl implements AssessmentAttemptCom
     private final DomainEventPublisher eventPublisher;
     private final TransactionOperations transactions;
     private final AssessmentPeerReviewFailures failures;
+    private final QuizRetryContextFacade quizRetry;
 
     public AssessmentAttemptCommandServiceImpl(AssessmentAttemptRepository attemptRepository,
                                                VerificationCaseRepository caseRepository,
@@ -75,6 +79,7 @@ public class AssessmentAttemptCommandServiceImpl implements AssessmentAttemptCom
         this.eventPublisher = eventPublisher;
         this.transactions = transactions;
         this.failures = new AssessmentPeerReviewFailures(messageSource);
+        this.quizRetry = new QuizRetryContextFacadeImpl(attemptRepository, subscriptionFacade);
     }
 
     @Override
@@ -99,6 +104,12 @@ public class AssessmentAttemptCommandServiceImpl implements AssessmentAttemptCom
 
             if (caseRepository.findOpenByStudentAndNode(command.studentId(), blueprint.pathNodeId()).isPresent()) {
                 return failures.failure(AssessmentPeerReviewError.OPEN_CASE_ALREADY_EXISTS);
+            }
+            // R7: after a failed attempt the student waits before trying the node again.
+            Optional<Instant> retryAt = quizRetry.retryAt(command.studentId(), blueprint.pathNodeId());
+            if (retryAt.isPresent()) {
+                return failures.failure(AssessmentPeerReviewError.QUIZ_RETRY_NOT_YET_ALLOWED,
+                        Map.of("retryAt", retryAt.get().toString()));
             }
             if (!blueprint.isLatest()) {
                 return failures.failure(AssessmentPeerReviewError.BLUEPRINT_OUTDATED);
@@ -140,8 +151,12 @@ public class AssessmentAttemptCommandServiceImpl implements AssessmentAttemptCom
                 // deadline is the one a senior defined for the plan, or the one of the plan.
                 VerificationCase opened = new VerificationCase(attempt.getId(), command.studentId(),
                         blueprint.pathNodeId(), blueprint.skillTag(), CaseType.QUIZ, deadlineResolver.forPlan(limits));
-                caseAssignmentService.tryAssign(opened);
-                return new SubmitAssessmentAttemptOutcome(attempt, caseRepository.save(opened), null, weakSubTopic);
+                boolean assigned = caseAssignmentService.tryAssign(opened);
+                VerificationCase saved = caseRepository.save(opened);
+                if (assigned) {
+                    caseAssignmentService.announceAssignment(saved);
+                }
+                return new SubmitAssessmentAttemptOutcome(attempt, saved, null, weakSubTopic);
             });
 
             if (outcome.attempt().isPassed()) {

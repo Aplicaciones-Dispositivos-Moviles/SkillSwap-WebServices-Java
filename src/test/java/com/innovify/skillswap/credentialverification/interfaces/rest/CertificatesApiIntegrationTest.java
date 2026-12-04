@@ -139,7 +139,7 @@ class CertificatesApiIntegrationTest extends PostgresIntegrationTest {
     void upload_isPersistedWithTheTextTheCSharpApiWrites() throws Exception {
         uploadOk(anaToken, "file-a", "cert-001", null);
 
-        assertThat(queryString("SELECT status FROM certificates")).isEqualTo("Unverified");
+        assertThat(queryString("SELECT status FROM certificates")).isEqualTo("Verified");
         assertThat(queryString("SELECT verification_method FROM certificates")).isEqualTo("OcrOnly");
         assertThat(queryString("SELECT certificate_number FROM certificates")).isEqualTo("CERT-001");
     }
@@ -149,7 +149,7 @@ class CertificatesApiIntegrationTest extends PostgresIntegrationTest {
     @DisplayName("Upload a file in an accepted format")
     @ParameterizedTest
     @ValueSource(strings = {"JPEG", "PNG", "PDF"})
-    void uploadInAnAcceptedFormat_returns201Unverified(String format) throws Exception {
+    void uploadInAnAcceptedFormat_returns201Verified(String format) throws Exception {
         MvcResult result = switch (format) {
             case "JPEG" -> upload(anaToken, jpeg("format-jpeg"), "image/jpeg", Map.of());
             case "PNG" -> upload(anaToken, png("format-png"), "image/png", Map.of());
@@ -157,7 +157,7 @@ class CertificatesApiIntegrationTest extends PostgresIntegrationTest {
         };
 
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
-        assertThat(field(result, "$.status")).isEqualTo("Unverified");
+        assertThat(field(result, "$.status")).isEqualTo("Verified");
     }
 
     @Test
@@ -195,11 +195,11 @@ class CertificatesApiIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     @DisplayName("Register an original certificate")
-    void originalCertificate_isUnverifiedWithLowRisk() throws Exception {
+    void originalCertificate_isVerifiedWithLowRisk() throws Exception {
         MvcResult result = upload(anaToken, jpeg("original"), "image/jpeg", Map.of());
 
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
-        assertThat(field(result, "$.status")).isEqualTo("Unverified");
+        assertThat(field(result, "$.status")).isEqualTo("Verified");
         assertThat(field(result, "$.riskLevel")).isEqualTo("LowRisk");
     }
 
@@ -275,7 +275,7 @@ class CertificatesApiIntegrationTest extends PostgresIntegrationTest {
 
         mockMvc.perform(get(URL + "/" + id).header("Authorization", "Bearer " + anaToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("Unverified"));
+                .andExpect(jsonPath("$.status").value("Verified"));
     }
 
     @Test

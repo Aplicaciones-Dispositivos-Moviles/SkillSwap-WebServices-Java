@@ -13,6 +13,8 @@ public final class CreditRewards {
 
     public static final int PER_RESOLVED_MINI_PROJECT = 40;
     public static final int PER_RESOLVED_QUIZ = 25;
+    /** The case of a medium-risk certificate pays the same as a quiz case (R4). */
+    public static final int PER_RESOLVED_CERTIFICATE = PER_RESOLVED_QUIZ;
     public static final int PER_REVIEWED_DEMONSTRATION = 40;
 
     private CreditRewards() {
@@ -26,6 +28,7 @@ public final class CreditRewards {
         return switch (caseType) {
             case MINI_PROJECT -> new Credits(PER_RESOLVED_MINI_PROJECT);
             case QUIZ -> new Credits(PER_RESOLVED_QUIZ);
+            case CERTIFICATE -> new Credits(PER_RESOLVED_CERTIFICATE);
             case FINAL_DEMONSTRATION -> new Credits(PER_REVIEWED_DEMONSTRATION);
         };
     }

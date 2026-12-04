@@ -4,18 +4,15 @@ import com.innovify.skillswap.assessmentpeerreview.application.commandservices.V
 import com.innovify.skillswap.assessmentpeerreview.application.commandservices.VerifierSuspensionCommandService;
 import com.innovify.skillswap.assessmentpeerreview.application.queryservices.VerifierProfileQueryService;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.AssessmentPeerReviewError;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.CreateVerifierProfileCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ReinstateVerifierCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.SuspendVerifierCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.UpdateVerifierAvailabilityCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.queries.GetVerifierProfileByUserIdQuery;
-import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.CreateVerifierProfileResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.SuspendVerifierResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.UpdateVerifierAvailabilityResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.transform.AssessmentPeerReviewActionResultAssembler;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.transform.AssessmentPeerReviewResourceAssemblers;
 import com.innovify.skillswap.iam.domain.model.aggregates.User;
-import java.net.URI;
 import org.springframework.context.MessageSource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -30,9 +27,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The verifier profile of the caller. Being a verifier is not a role: a student acquires the profile by
- * completing a skill. Every endpoint needs a valid token and acts on the caller's own profile, except the
- * suspension and reinstatement, which a Verificador senior does on the profile of another verifier.
+ * The verifier profile of the caller. Being a verifier is not a role and cannot be requested: a student acquires the
+ * profile when the final demonstration of a completed path is approved (score 70 or more), for every skill of that
+ * path (R1). Every endpoint needs a valid token and acts on the caller's own profile, except the suspension and
+ * reinstatement, which a Verificador senior does on the profile of another verifier.
  */
 @RestController
 @RequestMapping("/api/v1/verifier-profiles")
@@ -51,22 +49,6 @@ public class VerifierProfilesController {
         this.queryService = queryService;
         this.suspensionService = suspensionService;
         this.messageSource = messageSource;
-    }
-
-    /**
-     * Enables the caller as a verifier of a skill whose node they completed, creating the profile the first time.
-     * Waiting cases of that skill are assigned right away. 201 with the profile; 400 (empty skill), 409 (the skill
-     * was not completed, or is already enabled) or 403 (a revoked profile).
-     */
-    @PostMapping
-    @PreAuthorize("hasRole('STUDENT')")
-    public ResponseEntity<?> create(@RequestBody CreateVerifierProfileResource resource,
-                                    @AuthenticationPrincipal User actor) {
-        String skillTag = resource == null || resource.skillTag() == null ? "" : resource.skillTag();
-        var result = commandService.handle(new CreateVerifierProfileCommand(actor.getId(), skillTag));
-        return AssessmentPeerReviewActionResultAssembler.toResponse(result,
-                profile -> ResponseEntity.created(URI.create("/api/v1/verifier-profiles/me"))
-                        .body(AssessmentPeerReviewResourceAssemblers.toResource(profile)));
     }
 
     /** The profile of the caller. 200 or 404. */

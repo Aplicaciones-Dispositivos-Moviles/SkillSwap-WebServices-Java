@@ -279,8 +279,11 @@ public class MiniProjectSubmissionCommandServiceImpl implements MiniProjectSubmi
         VerificationCase opened = VerificationCase.forMiniProject(submission.getId(), submission.getStudentId(),
                 submission.getPathNodeId(), submission.getSkillTag(), submission.getRepositoryUrl(),
                 deadlineResolver.forPlan(limits));
-        caseAssignmentService.tryAssign(opened);
+        boolean assigned = caseAssignmentService.tryAssign(opened);
         VerificationCase saved = caseRepository.save(opened);
+        if (assigned) {
+            caseAssignmentService.announceAssignment(saved);
+        }
         return new MiniProjectEvaluationOutcome(submissionRepository.save(submission.escalate(evaluation)), saved,
                 null);
     }

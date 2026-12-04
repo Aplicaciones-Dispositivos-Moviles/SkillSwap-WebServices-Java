@@ -1,5 +1,7 @@
 package com.innovify.skillswap.learningpathengine.application.internal.commandservices;
 
+import java.time.Instant;
+import com.innovify.skillswap.assessmentpeerreview.application.acl.QuizRetryContextFacade;
 import com.innovify.skillswap.learningpathengine.application.commandservices.AssessmentBlueprintCommandService;
 import com.innovify.skillswap.learningpathengine.domain.model.LearningPathError;
 import com.innovify.skillswap.learningpathengine.domain.model.aggregates.AssessmentBlueprint;
@@ -53,6 +55,7 @@ public class AssessmentBlueprintCommandServiceImpl implements AssessmentBlueprin
     private final TransactionOperations transactions;
     private final LearningPathFailures failures;
     private final boolean requireLinkedCertificate;
+    private final QuizRetryContextFacade quizRetry;
 
     /**
      * @param requireLinkedCertificate whether a node needs a linked certificate before its assessment can be
@@ -65,13 +68,15 @@ public class AssessmentBlueprintCommandServiceImpl implements AssessmentBlueprin
                                                  TransactionOperations transactions,
                                                  MessageSource messageSource,
                                                  @Value("${learning-path.assessment.require-linked-certificate:false}")
-                                                 boolean requireLinkedCertificate) {
+                                                 boolean requireLinkedCertificate,
+                                                 QuizRetryContextFacade quizRetry) {
         this.learningPathRepository = learningPathRepository;
         this.blueprintRepository = blueprintRepository;
         this.questionGenerationService = questionGenerationService;
         this.transactions = transactions;
         this.failures = new LearningPathFailures(messageSource);
         this.requireLinkedCertificate = requireLinkedCertificate;
+        this.quizRetry = quizRetry;
     }
 
     @Override
@@ -105,6 +110,13 @@ public class AssessmentBlueprintCommandServiceImpl implements AssessmentBlueprin
             // Optional rule (US15/US17): the assessment demonstrates the skill of a certificate linked to the node.
             if (requireLinkedCertificate && node.getLinkedCertificateId() == null) {
                 return failures.failure(LearningPathError.CERTIFICATE_REQUIRED);
+            }
+
+            // R7: after a failed attempt the student waits (24 h free plan, 4 h monthly) before a new assessment.
+            Optional<Instant> retryAt = quizRetry.retryAt(command.studentId(), node.getId());
+            if (retryAt.isPresent()) {
+                return failures.failure(LearningPathError.QUIZ_RETRY_NOT_YET_ALLOWED,
+                        Map.of("retryAt", retryAt.get().toString()));
             }
 
             AssessmentBlueprint blueprint;

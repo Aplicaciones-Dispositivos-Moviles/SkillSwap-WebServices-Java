@@ -3,6 +3,7 @@ package com.innovify.skillswap.assessmentpeerreview.infrastructure.persistence.j
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.FinalDemonstration;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationStatus;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -24,8 +25,12 @@ public interface FinalDemonstrationJpaRepository extends JpaRepository<FinalDemo
 
     List<FinalDemonstration> findByStudentIdOrderByCreatedAtDescIdDesc(int studentId);
 
-    List<FinalDemonstration> findByVerifierUserIdAndStatusNotOrderByScheduledAtAscIdAsc(int verifierUserId,
-                                                                                         DemonstrationStatus status);
+    List<FinalDemonstration> findByVerifierUserIdAndStatusNotInOrderByDueAtAscIdAsc(
+            int verifierUserId, Collection<DemonstrationStatus> statuses);
+
+    @Query("select d.id from FinalDemonstration d where d.status = :status and d.dueAt < :now order by d.dueAt")
+    List<Integer> findIdsByStatusAndDueAtBefore(@Param("status") DemonstrationStatus status,
+                                                @Param("now") Instant now);
 
     List<FinalDemonstration> findByVerifierUserIdInAndStatusIn(Collection<Integer> verifierUserIds,
                                                                 Collection<DemonstrationStatus> statuses);

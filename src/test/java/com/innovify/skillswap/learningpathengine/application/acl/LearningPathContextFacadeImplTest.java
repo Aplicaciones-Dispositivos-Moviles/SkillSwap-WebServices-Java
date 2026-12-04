@@ -47,7 +47,8 @@ class LearningPathContextFacadeImplTest {
                 new FakeCredentialContextFacade(), new FakeSubscriptionContextFacade(),
                 new com.innovify.skillswap.learningpathengine.application.fakes.FakeAdvancedPathUnlockRepository(),
                 new com.innovify.skillswap.learningpathengine.application.fakes.FakeRecognitionContextFacade(),
-                TransactionOperations.withoutTransaction(), messages);
+                TransactionOperations.withoutTransaction(), messages,
+                new com.innovify.skillswap.learningpathengine.application.fakes.FakeCertificateCaseContextFacade());
         facade = new LearningPathContextFacadeImpl(paths, blueprints, miniProjects, commandService);
     }
 

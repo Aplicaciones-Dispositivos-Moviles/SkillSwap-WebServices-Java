@@ -12,6 +12,7 @@ import com.innovify.skillswap.iam.application.acl.IamContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.LearningPathContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.SkillCatalogContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.SkillDemandView;
+import com.innovify.skillswap.reputation.application.fakes.FakeVerifierProfileContextFacade;
 import com.innovify.skillswap.reputation.application.fakes.FakeVerifierReliabilityRepository;
 import com.innovify.skillswap.reputation.application.fakes.TestMessages;
 import com.innovify.skillswap.reputation.domain.model.ReputationError;
@@ -41,6 +42,7 @@ class PlatformMetricsQueryServiceImplTest {
     private static final Instant NOW = Instant.parse("2026-10-15T10:00:00Z");
 
     private final FakeVerifierReliabilityRepository reliabilities = new FakeVerifierReliabilityRepository();
+    private final FakeVerifierProfileContextFacade profiles = new FakeVerifierProfileContextFacade();
     private final List<Instant[]> demandRanges = new ArrayList<>();
     private List<SkillDemandView> skillDemand = List.of();
     private List<CertificationDemandView> certificationDemand = List.of();
@@ -101,7 +103,7 @@ class PlatformMetricsQueryServiceImplTest {
                 (Integer) args[0] == SENIOR ? Optional.of("Sofia Senior") : Optional.empty());
 
         service = new PlatformMetricsQueryServiceImpl(reliabilities, learningPaths, catalog, credentials,
-                assessments, iam, TestMessages.source(), Clock.fixed(NOW, ZoneOffset.UTC));
+                assessments, iam, profiles, TestMessages.source(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static VerifierReliability senior(int userId) {
@@ -264,6 +266,21 @@ class PlatformMetricsQueryServiceImplTest {
         assertThat(verifiers.get(1).fullName()).isNull();
         assertThat(verifiers.get(1).suspended()).isTrue();
         assertThat(verifiers.get(1).averageResolutionHours()).isNull();
+    }
+
+    @Test
+    void aFounderWithAReliabilityOf90_isSeniorWithoutTheGoldRank() {
+        int founder = 7;
+        reliabilities.save(new VerifierReliability(founder));
+        profiles.addFounder(founder);
+
+        assertThat(service.handle(new GetDemandMetricsQuery(founder, null, null, null)).isSuccess()).isTrue();
+        var verifiers = service.handle(new GetVerifierMetricsQuery(founder, null)).value().verifiers();
+        assertThat(verifiers).filteredOn(metric -> metric.verifierUserId() == founder).singleElement()
+                .satisfies(metric -> {
+                    assertThat(metric.rank()).isEqualTo("Bronze");
+                    assertThat(metric.seniorVerifier()).isTrue();
+                });
     }
 
     @Test

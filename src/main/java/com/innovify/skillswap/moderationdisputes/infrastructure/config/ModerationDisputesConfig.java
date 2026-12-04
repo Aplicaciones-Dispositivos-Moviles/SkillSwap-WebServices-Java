@@ -1,5 +1,6 @@
 package com.innovify.skillswap.moderationdisputes.infrastructure.config;
 
+import com.innovify.skillswap.assessmentpeerreview.application.acl.VerificationCaseContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
 import com.innovify.skillswap.credentialverification.application.acl.CredentialContextFacade;
 import com.innovify.skillswap.credentialverification.domain.model.events.CertificateFlaggedSuspicious;
@@ -52,13 +53,14 @@ public class ModerationDisputesConfig {
                                                        VerifierProfileContextFacade verifierFacade,
                                                        ReputationContextFacade reputationFacade,
                                                        CredentialContextFacade credentialFacade,
+                                                       VerificationCaseContextFacade caseFacade,
                                                        PlatformTransactionManager transactionManager,
                                                        DomainEventPublisher eventPublisher,
                                                        MessageSource messageSource) {
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         return new DisputeCommandServiceImpl(disputeRepository, resolutionValidator, reviewerSelector,
-                verifierFacade, reputationFacade, credentialFacade, template, eventPublisher, messageSource);
+                verifierFacade, reputationFacade, credentialFacade, caseFacade, template, eventPublisher, messageSource);
     }
 
     @Bean

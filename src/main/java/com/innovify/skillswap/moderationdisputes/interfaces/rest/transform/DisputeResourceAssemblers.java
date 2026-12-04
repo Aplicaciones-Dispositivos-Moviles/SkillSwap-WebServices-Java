@@ -20,7 +20,10 @@ public final class DisputeResourceAssemblers {
                 dispute.getReason(), dispute.getStatus().value(),
                 dispute.getOutcome() == null ? null : dispute.getOutcome().value(), dispute.getResolutionNotes(),
                 dispute.getAssignedVerifierUserId(), dispute.isAssignedToSenior(), dispute.getAssignedAt(),
-                dispute.getRaisedAt(), dispute.getResolvedAt());
+                dispute.getRaisedAt(), dispute.getResolvedAt(),
+                dispute.isUserReport() ? dispute.getSourceReferenceId() : null,
+                dispute.isUserReport() ? dispute.getRespondentUserId() : null,
+                dispute.getReportedDecision(), dispute.getReportedNotes());
     }
 
     public static DisputeEvidenceResource toResource(Dispute dispute, CertificateReviewView certificate,

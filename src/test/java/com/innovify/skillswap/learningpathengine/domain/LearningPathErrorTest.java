@@ -22,7 +22,8 @@ class LearningPathErrorTest {
                 "CertificateNotFound", "NotCertificateOwner",
                 "CertificateNotVerified", "CertificateSkillMismatch", "CertificateRequired",
                 "QuestionGenerationFailed", "MiniProjectGenerationFailed", "MiniProjectNotFound",
-                "AdvancedPathUnlockRequired", "OperationCancelled", "DatabaseError",
+                "AdvancedPathUnlockRequired", "OperationCancelled", "QuizRetryNotYetAllowed", "CertificateUnderReview",
+                "NodeHasOpenCase", "DatabaseError",
                 "InternalServerError");
     }
 

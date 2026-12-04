@@ -137,10 +137,52 @@ public final class FakeModerationFacades {
         }
 
         @Override
+        public CertificateReviewOutcome startCertificateReview(int certificateId) {
+            return CertificateReviewOutcome.NOT_FOUND;
+        }
+
+        @Override
+        public CertificateReviewOutcome resolveCertificateReview(int certificateId, boolean approved,
+                                                                 String reason) {
+            return CertificateReviewOutcome.NOT_FOUND;
+        }
+
+        @Override
         public CertificateReviewOutcome resolveSuspiciousCertificate(int certificateId, boolean authentic,
                                                                      String reason) {
             decisions.add(new Decision(certificateId, authentic, reason));
             return outcome;
+        }
+    }
+
+    /** The verification cases of Assessment &amp; Peer Review that students can report. */
+    public static class Cases implements com.innovify.skillswap.assessmentpeerreview.application.acl.VerificationCaseContextFacade {
+
+        private final java.util.Map<Integer, com.innovify.skillswap.assessmentpeerreview.application.acl.ReportableCaseView>
+                cases = new java.util.HashMap<>();
+
+        public Cases add(com.innovify.skillswap.assessmentpeerreview.application.acl.ReportableCaseView view) {
+            cases.put(view.caseId(), view);
+            return this;
+        }
+
+        @Override
+        public Optional<com.innovify.skillswap.assessmentpeerreview.application.acl.ReportableCaseView>
+                getReportableCase(int caseId) {
+            return Optional.ofNullable(cases.get(caseId));
+        }
+
+        private final java.util.Set<Integer> reported = new java.util.HashSet<>();
+
+        /** The cases marked as reported. */
+        public java.util.Set<Integer> reported() {
+            return reported;
+        }
+
+        @Override
+        public boolean markReported(int caseId) {
+            var view = cases.get(caseId);
+            return view != null && view.resolved() && reported.add(caseId);
         }
     }
 }

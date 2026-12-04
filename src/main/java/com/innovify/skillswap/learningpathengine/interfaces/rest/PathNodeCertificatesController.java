@@ -37,8 +37,12 @@ public class PathNodeCertificatesController {
      * Associates one of the caller's certificates with a node of their path. The content extracted from the
      * certificate (course name and OCR text) is compared with the skill of the node; when the affinity reaches
      * the threshold (0.7) the certificate is linked to the node, and its practical assessment can be requested
-     * once the node is available. 200 with the affinity; 403 (another student's node or certificate), 404 (node or
-     * certificate), 409 (CertificateNotVerified: pending, suspicious or rejected; or NodeAlreadyCompleted) or 422
+     * once the node is available. What the link does depends on the risk of the certificate (R4, certificateStatus):
+     * a Verified certificate (low risk) completes the node; a medium-risk one opens a case of type Certificate for
+     * the skill of the node (verificationCaseId), assigned like any case, and is UnderReview until the verifier
+     * decides; a high-risk one is Suspicious and is not linked. 200 with the affinity; 403 (another student's node or
+     * certificate), 404 (node or certificate), 409 (CertificateNotVerified: pending, suspicious or rejected;
+     * CertificateUnderReview; NodeHasOpenCase: the node already has a case under review; or NodeAlreadyCompleted) or 422
      * (CertificateSkillMismatch, with affinity, threshold and suggestedNodes: the nodes of the path the certificate
      * does cover, best first). Nothing changes on an error.
      */

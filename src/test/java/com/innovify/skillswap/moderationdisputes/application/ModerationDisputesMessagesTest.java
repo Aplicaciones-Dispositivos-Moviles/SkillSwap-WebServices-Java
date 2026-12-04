@@ -40,7 +40,9 @@ class ModerationDisputesMessagesTest {
         assertThat(Arrays.stream(ModerationDisputesError.values()).map(ErrorCodes::of)).containsExactly(
                 "None", "InvalidOutcome", "InvalidDisputeStatus", "ResolutionNotesRequired",
                 "ResolutionNotesTooLong", "DisputeNotFound", "NotAVerifier", "NotAssignedReviewer",
-                "DisputeAlreadyResolved", "CertificateNotSuspicious", "OperationCancelled", "DatabaseError",
+                "DisputeAlreadyResolved", "CertificateNotSuspicious", "ReportReasonRequired", "ReportReasonTooLong",
+                "CaseNotFound", "NotCaseOwner", "CaseNotResolved", "CaseAlreadyReported", "OperationCancelled",
+                "DatabaseError",
                 "InternalServerError");
         assertThat(ModerationDisputesActionResultAssembler.toStatusFromError(ModerationDisputesError.INVALID_OUTCOME))
                 .isEqualTo(HttpStatus.BAD_REQUEST);

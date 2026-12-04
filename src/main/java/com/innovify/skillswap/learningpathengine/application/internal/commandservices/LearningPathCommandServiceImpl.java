@@ -1,6 +1,9 @@
 package com.innovify.skillswap.learningpathengine.application.internal.commandservices;
 
+import com.innovify.skillswap.assessmentpeerreview.application.acl.CertificateCaseContextFacade;
+import com.innovify.skillswap.assessmentpeerreview.application.acl.CertificateCaseOpening;
 import com.innovify.skillswap.credentialverification.application.acl.CertificateEvidence;
+import com.innovify.skillswap.credentialverification.application.acl.CertificateReviewOutcome;
 import com.innovify.skillswap.credentialverification.application.acl.CertificateSummary;
 import com.innovify.skillswap.credentialverification.application.acl.CredentialContextFacade;
 import com.innovify.skillswap.learningpathengine.application.commandservices.CertificateLinkOutcome;
@@ -14,8 +17,8 @@ import com.innovify.skillswap.learningpathengine.domain.model.aggregates.Learnin
 import com.innovify.skillswap.learningpathengine.domain.model.commands.CompletePathNodeCommand;
 import com.innovify.skillswap.learningpathengine.domain.model.commands.DeclareGoalCommand;
 import com.innovify.skillswap.learningpathengine.domain.model.commands.EnforcePlanLimitsCommand;
-import com.innovify.skillswap.learningpathengine.domain.model.commands.LinkCertificateToNodeCommand;
 import com.innovify.skillswap.learningpathengine.domain.model.commands.GrantAdvancedPathUnlockCommand;
+import com.innovify.skillswap.learningpathengine.domain.model.commands.LinkCertificateToNodeCommand;
 import com.innovify.skillswap.learningpathengine.domain.model.commands.PauseLearningPathCommand;
 import com.innovify.skillswap.learningpathengine.domain.model.commands.RecognizeValidatedCertificateCommand;
 import com.innovify.skillswap.learningpathengine.domain.model.commands.RefreshCertificateLinksCommand;
@@ -92,6 +95,7 @@ public class LearningPathCommandServiceImpl implements LearningPathCommandServic
     private final RecognitionContextFacade recognitionContextFacade;
     private final TransactionOperations transactions;
     private final LearningPathFailures failures;
+    private final CertificateCaseContextFacade certificateCaseFacade;
 
     public LearningPathCommandServiceImpl(LearningPathRepository learningPathRepository,
                                           SkillTaxonomyMatcher taxonomyMatcher,
@@ -104,7 +108,8 @@ public class LearningPathCommandServiceImpl implements LearningPathCommandServic
                                           AdvancedPathUnlockRepository unlockRepository,
                                           RecognitionContextFacade recognitionContextFacade,
                                           TransactionOperations transactions,
-                                          MessageSource messageSource) {
+                                          MessageSource messageSource,
+                                          CertificateCaseContextFacade certificateCaseFacade) {
         this.learningPathRepository = learningPathRepository;
         this.taxonomyMatcher = taxonomyMatcher;
         this.affinityScorer = affinityScorer;
@@ -117,6 +122,7 @@ public class LearningPathCommandServiceImpl implements LearningPathCommandServic
         this.recognitionContextFacade = recognitionContextFacade;
         this.transactions = transactions;
         this.failures = new LearningPathFailures(messageSource);
+        this.certificateCaseFacade = certificateCaseFacade;
     }
 
     @Override
@@ -232,6 +238,9 @@ public class LearningPathCommandServiceImpl implements LearningPathCommandServic
             if (certificate.get().ownerId() != command.studentId()) {
                 return failures.failure(LearningPathError.NOT_CERTIFICATE_OWNER);
             }
+            if (certificate.get().underReview()) {
+                return failures.failure(LearningPathError.CERTIFICATE_UNDER_REVIEW);
+            }
             if (!certificate.get().supportingEvidence()) {
                 return failures.failure(LearningPathError.CERTIFICATE_NOT_VERIFIED);
             }
@@ -263,6 +272,20 @@ public class LearningPathCommandServiceImpl implements LearningPathCommandServic
                         "suggestedNodes", suggestions));
             }
 
+            // R4, low risk: a Verified certificate that covers the skill completes the node.
+            if (certificate.get().validated()) {
+                path.associateCertificate(node.getId(), command.certificateId());
+                path.recognizeCertifiedSkill(node.getSkillTag(), command.certificateId());
+                LearningPath saved = learningPathRepository.save(path);
+                return Result.success(new CertificateLinkOutcome(saved, node.getId(), command.certificateId(),
+                        target.score(), "Verified", null));
+            }
+
+            // R4, medium risk: a verifier of the skill reviews it as a case; the certificate file is the evidence.
+            if (certificate.get().requiresReview()) {
+                return linkForReview(path, node, command.certificateId(), target.score());
+            }
+
             path.associateCertificate(node.getId(), command.certificateId());
             LearningPath saved = learningPathRepository.save(path);
             return Result.success(new CertificateLinkOutcome(saved, node.getId(), command.certificateId(),
@@ -271,6 +294,47 @@ public class LearningPathCommandServiceImpl implements LearningPathCommandServic
             log.error("Could not link the certificate {} to the node {}", command.certificateId(),
                     command.pathNodeId(), exception);
             return failures.failure(LearningPathFailures.toError(exception));
+        }
+    }
+
+    /**
+     * Opens the case of a medium-risk certificate, marks it under review and links it to the node, all or nothing in
+     * one transaction.
+     */
+    private Result<CertificateLinkOutcome> linkForReview(LearningPath path, PathNode node, int certificateId,
+                                                         double affinity) {
+        try {
+            CertificateLinkOutcome outcome = transactions.execute(status -> {
+                CertificateCaseOpening opening = certificateCaseFacade.openCertificateCase(path.getStudentId(),
+                        node.getId(), node.getSkillTag(), certificateId);
+                if (!opening.opened()) {
+                    throw new CertificateLinkAbortedException(LearningPathError.NODE_HAS_OPEN_CASE);
+                }
+                CertificateReviewOutcome review = credentialContextFacade.startCertificateReview(certificateId);
+                if (review != CertificateReviewOutcome.RESOLVED) {
+                    throw new CertificateLinkAbortedException(review == CertificateReviewOutcome.NOT_SUSPICIOUS
+                            ? LearningPathError.CERTIFICATE_UNDER_REVIEW
+                            : LearningPathError.DATABASE_ERROR);
+                }
+                path.associateCertificate(node.getId(), certificateId);
+                LearningPath saved = learningPathRepository.save(path);
+                return new CertificateLinkOutcome(saved, node.getId(), certificateId, affinity, "UnderReview",
+                        opening.caseId());
+            });
+            return Result.success(outcome);
+        } catch (CertificateLinkAbortedException exception) {
+            return failures.failure(exception.error);
+        }
+    }
+
+    /** Thrown inside the transaction of a link when it cannot go on, so nothing is saved. */
+    private static final class CertificateLinkAbortedException extends RuntimeException {
+
+        private final transient LearningPathError error;
+
+        CertificateLinkAbortedException(LearningPathError error) {
+            super("The certificate could not be linked: " + error);
+            this.error = error;
         }
     }
 

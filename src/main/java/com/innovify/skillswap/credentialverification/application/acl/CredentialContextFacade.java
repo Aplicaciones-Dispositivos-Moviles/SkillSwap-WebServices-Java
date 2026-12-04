@@ -45,6 +45,25 @@ public interface CredentialContextFacade {
     CertificateReviewOutcome resolveSuspiciousCertificate(int certificateId, boolean authentic, String reason);
 
     /**
+     * A medium-risk certificate linked to a node goes to a verifier as a case (R4): Unverified to UnderReview. It
+     * joins the transaction of the caller, if any, and never throws.
+     *
+     * @return RESOLVED when it is now under review; NOT_SUSPICIOUS when it is not an Unverified certificate of
+     *         medium risk; NOT_FOUND or FAILED otherwise
+     */
+    CertificateReviewOutcome startCertificateReview(int certificateId);
+
+    /**
+     * Applies the decision of the verifier of the case of a medium-risk certificate (R4): approved moves it to
+     * Verified, otherwise to Rejected with the reason, sent to the student with the push notification. It joins the
+     * transaction of the caller, if any, and never throws.
+     *
+     * @return RESOLVED when it is now Verified or Rejected; NOT_SUSPICIOUS when it is not under review; NOT_FOUND or
+     *         FAILED otherwise
+     */
+    CertificateReviewOutcome resolveCertificateReview(int certificateId, boolean approved, String reason);
+
+    /**
      * The certifications most uploaded: the courses of the certificates created from {@code from} (inclusive) until
      * {@code to} (exclusive), grouped by name ignoring letter case and extra spaces. The rejected certificates and
      * the ones without a course name are left out. The most frequent first, ties by name. Empty for an empty period or

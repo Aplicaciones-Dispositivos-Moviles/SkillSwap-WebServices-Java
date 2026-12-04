@@ -2,6 +2,7 @@ package com.innovify.skillswap.reputation.application.commandservices;
 
 import com.innovify.skillswap.reputation.domain.model.aggregates.StudentEmployabilityScore;
 import com.innovify.skillswap.reputation.domain.model.aggregates.VerifierReliability;
+import com.innovify.skillswap.reputation.domain.model.commands.ApplySanctionCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordAutomaticApprovalCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordCaseResolutionCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordMissedDeadlineCommand;
@@ -22,6 +23,9 @@ public interface ReputationCommandService {
 
     /** A verifier missed the deadline of an assigned case (US39), which discounts their reliability. */
     Result<VerifierReliability> handle(RecordMissedDeadlineCommand command);
+
+    /** A Verificador senior sanctioned a verifier after a report (R3), which discounts 25 points of their reliability. */
+    Result<VerifierReliability> handle(ApplySanctionCommand command);
 
     /** A student passed an assessment without a verifier, which certifies the skill. */
     Result<StudentEmployabilityScore> handle(RecordAutomaticApprovalCommand command);

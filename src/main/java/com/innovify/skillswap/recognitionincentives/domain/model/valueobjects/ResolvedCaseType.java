@@ -7,5 +7,7 @@ package com.innovify.skillswap.recognitionincentives.domain.model.valueobjects;
 public enum ResolvedCaseType {
     QUIZ,
     MINI_PROJECT,
+    /** The case of a medium-risk certificate (R4); it pays the same as a quiz. */
+    CERTIFICATE,
     FINAL_DEMONSTRATION
 }

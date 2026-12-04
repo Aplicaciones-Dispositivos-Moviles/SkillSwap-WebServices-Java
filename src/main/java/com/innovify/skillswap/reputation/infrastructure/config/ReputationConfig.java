@@ -1,18 +1,20 @@
 package com.innovify.skillswap.reputation.infrastructure.config;
 
 import com.innovify.skillswap.assessmentpeerreview.application.acl.AssessmentMetricsContextFacade;
+import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.AssessmentAttemptPassed;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.MiniProjectApprovedByAi;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseDeadlineMissed;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseResolved;
-import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
 import com.innovify.skillswap.credentialverification.application.acl.CredentialContextFacade;
 import com.innovify.skillswap.iam.application.acl.IamContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.LearningPathContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.SkillCatalogContextFacade;
+import com.innovify.skillswap.moderationdisputes.domain.model.events.VerifierSanctioned;
 import com.innovify.skillswap.reputation.application.acl.ReputationContextFacade;
 import com.innovify.skillswap.reputation.application.acl.ReputationContextFacadeImpl;
 import com.innovify.skillswap.reputation.application.commandservices.ReputationCommandService;
+import com.innovify.skillswap.reputation.application.eventhandlers.ApplySanctionEventHandler;
 import com.innovify.skillswap.reputation.application.eventhandlers.RecordAutomaticApprovalEventHandler;
 import com.innovify.skillswap.reputation.application.eventhandlers.RecordCaseResolutionEventHandler;
 import com.innovify.skillswap.reputation.application.eventhandlers.RecordMiniProjectApprovalEventHandler;
@@ -122,6 +124,11 @@ public class ReputationConfig {
     public DomainEventHandler<VerificationCaseResolved> recordCaseResolutionEventHandler(
             ReputationCommandService commandService) {
         return new RecordCaseResolutionEventHandler(commandService);
+    }
+
+    @Bean
+    public DomainEventHandler<VerifierSanctioned> applySanctionEventHandler(ReputationCommandService commandService) {
+        return new ApplySanctionEventHandler(commandService);
     }
 
     @Bean

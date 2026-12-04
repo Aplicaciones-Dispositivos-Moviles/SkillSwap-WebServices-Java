@@ -2,6 +2,7 @@ package com.innovify.skillswap.moderationdisputes.application.internal.commandse
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.innovify.skillswap.assessmentpeerreview.application.acl.ReportableCaseView;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeDomainEventPublisher;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.TestMessages;
 import com.innovify.skillswap.credentialverification.application.acl.CertificateReviewOutcome;
@@ -11,8 +12,10 @@ import com.innovify.skillswap.moderationdisputes.domain.model.ModerationDisputes
 import com.innovify.skillswap.moderationdisputes.domain.model.aggregates.Dispute;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.AssignPendingDisputesCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.EscalateCertificateReviewCommand;
+import com.innovify.skillswap.moderationdisputes.domain.model.commands.ReportVerifierDecisionCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.ResolveDisputeCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.events.DisputeAssigned;
+import com.innovify.skillswap.moderationdisputes.domain.model.events.VerifierSanctioned;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeOutcome;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeSourceType;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeStatus;
@@ -35,6 +38,7 @@ class DisputeCommandServiceImplTest {
     private final FakeModerationFacades.Verifiers verifiers = new FakeModerationFacades.Verifiers();
     private final FakeModerationFacades.Reputation reputation = new FakeModerationFacades.Reputation();
     private final FakeModerationFacades.Credentials credentials = new FakeModerationFacades.Credentials();
+    private final FakeModerationFacades.Cases cases = new FakeModerationFacades.Cases();
     private final FakeDomainEventPublisher events = new FakeDomainEventPublisher();
     private DisputeCommandServiceImpl service;
 
@@ -42,7 +46,7 @@ class DisputeCommandServiceImplTest {
     void setUp() {
         LocaleContextHolder.setLocale(Locale.US);
         service = new DisputeCommandServiceImpl(disputes, new DisputeResolutionValidator(),
-                new DisputeReviewerSelector(), verifiers, reputation, credentials,
+                new DisputeReviewerSelector(), verifiers, reputation, credentials, cases,
                 TransactionOperations.withoutTransaction(), events, TestMessages.source());
     }
 
@@ -250,6 +254,87 @@ class DisputeCommandServiceImplTest {
 
         var result = service.handle(new ResolveDisputeCommand(dispute.getId(), 4, DisputeOutcome.UPHELD,
                 "Looks legitimate."));
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(events.published()).isEmpty();
+    }
+
+    // ---------- R3: reports of a student against a verifier ----------
+
+    private static final int STUDENT = 11;
+    private static final int REPORTED = 12;
+    private static final int CASE = 50;
+
+    private Dispute report() {
+        cases.add(new ReportableCaseView(CASE, STUDENT, REPORTED, true, "Rejected", "Wrong answers."));
+        var result = service.handle(new ReportVerifierDecisionCommand(CASE, STUDENT, "  Offensive notes.  "));
+        assertThat(result.isSuccess()).as(String.valueOf(result.error())).isTrue();
+        return result.value();
+    }
+
+    @Test
+    void report_opensAUserReportAssignedToASeniorWhoIsNoParty() {
+        verifiers.add(STUDENT, 0).add(REPORTED, 0).add(3, 2).add(4, 5);
+        reputation.senior(STUDENT).senior(REPORTED).senior(4);
+
+        Dispute dispute = report();
+
+        assertThat(dispute.getSourceType()).isEqualTo(DisputeSourceType.USER_REPORT);
+        assertThat(dispute.getSourceReferenceId()).isEqualTo(CASE);
+        assertThat(dispute.getRaisedByUserId()).isEqualTo(STUDENT);
+        assertThat(dispute.getRespondentUserId()).isEqualTo(REPORTED);
+        assertThat(dispute.getReason()).isEqualTo("Offensive notes.");
+        assertThat(dispute.getReportedDecision()).isEqualTo("Rejected");
+        assertThat(dispute.getReportedNotes()).isEqualTo("Wrong answers.");
+        assertThat(dispute.getAssignedVerifierUserId()).isEqualTo(4);
+        assertThat(dispute.isAssignedToSenior()).isTrue();
+        assertThat(events.published()).containsExactly(
+                new DisputeAssigned(dispute.getId(), 4, DisputeSourceType.USER_REPORT));
+        assertThat(cases.reported()).containsExactly(CASE);
+    }
+
+    @Test
+    void report_rejectsAnotherStudentAnOpenCaseAndASecondReport() {
+        verifiers.add(4, 0);
+        cases.add(new ReportableCaseView(CASE + 1, STUDENT, null, false, null, null));
+        report();
+
+        assertThat(service.handle(new ReportVerifierDecisionCommand(CASE, 99, "x")).error())
+                .isEqualTo(ModerationDisputesError.NOT_CASE_OWNER);
+        assertThat(service.handle(new ReportVerifierDecisionCommand(CASE + 1, STUDENT, "x")).error())
+                .isEqualTo(ModerationDisputesError.CASE_NOT_RESOLVED);
+        assertThat(service.handle(new ReportVerifierDecisionCommand(CASE, STUDENT, "x")).error())
+                .isEqualTo(ModerationDisputesError.CASE_ALREADY_REPORTED);
+        assertThat(service.handle(new ReportVerifierDecisionCommand(404, STUDENT, "x")).error())
+                .isEqualTo(ModerationDisputesError.CASE_NOT_FOUND);
+        assertThat(service.handle(new ReportVerifierDecisionCommand(CASE, STUDENT, " ")).error())
+                .isEqualTo(ModerationDisputesError.REPORT_REASON_REQUIRED);
+        assertThat(service.handle(new ReportVerifierDecisionCommand(CASE, STUDENT, "a".repeat(1001))).error())
+                .isEqualTo(ModerationDisputesError.REPORT_REASON_TOO_LONG);
+    }
+
+    @Test
+    void resolve_sanctionedReport_publishesTheSanctionOfTheReportedVerifier() {
+        verifiers.add(4, 0);
+        Dispute dispute = report();
+        events.published().clear();
+
+        var result = service.handle(new ResolveDisputeCommand(dispute.getId(), 4, DisputeOutcome.SANCTIONED,
+                "Offensive."));
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(events.published()).containsExactly(new VerifierSanctioned(dispute.getId(), REPORTED));
+        assertThat(credentials.decisions()).isEmpty();
+    }
+
+    @Test
+    void resolve_dismissedReport_publishesNothing() {
+        verifiers.add(4, 0);
+        Dispute dispute = report();
+        events.published().clear();
+
+        var result = service.handle(new ResolveDisputeCommand(dispute.getId(), 4, DisputeOutcome.DISMISSED,
+                "Follows the rubric."));
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(events.published()).isEmpty();

@@ -28,7 +28,7 @@ import java.util.Objects;
 @Table(name = "disputes")
 public class Dispute {
 
-    public static final int MAX_REASON_LENGTH = 500;
+    public static final int MAX_REASON_LENGTH = 1000;
     public static final int MAX_RESOLUTION_NOTES_LENGTH = 2000;
 
     @Id
@@ -79,6 +79,14 @@ public class Dispute {
     @Column(name = "resolved_at")
     private Instant resolvedAt;
 
+    /** For a report: the decision of the reported verifier (Approved or Rejected); null otherwise. */
+    @Column(name = "reported_decision", length = 20)
+    private String reportedDecision;
+
+    /** For a report: the notes the reported verifier wrote; null otherwise. */
+    @Column(name = "reported_notes", length = MAX_RESOLUTION_NOTES_LENGTH)
+    private String reportedNotes;
+
     /** Required by JPA. */
     protected Dispute() {
     }
@@ -124,6 +132,26 @@ public class Dispute {
     public static Dispute certificateReview(int certificateId, int ownerId, List<String> reasons) {
         String reason = reasons == null || reasons.isEmpty() ? "HighRisk" : String.join(", ", reasons);
         return new Dispute(DisputeSourceType.CERTIFICATE_REVIEW, certificateId, null, ownerId, reason);
+    }
+
+    /**
+     * The report of a student against the decision of the verifier who resolved their case, raised by the student
+     * against that verifier. The decision and notes are kept as they were reported.
+     *
+     * @throws DomainException when an id is not valid or the reason is empty or too long
+     */
+    public static Dispute userReport(int caseId, int studentId, int verifierUserId, String reason,
+                                     String reportedDecision, String reportedNotes) {
+        if (studentId <= 0 || verifierUserId <= 0) {
+            throw new DomainException("The parties of the dispute must be valid users.");
+        }
+        if (studentId == verifierUserId) {
+            throw new DomainException("A student cannot report their own decision.");
+        }
+        Dispute dispute = new Dispute(DisputeSourceType.USER_REPORT, caseId, studentId, verifierUserId, reason);
+        dispute.reportedDecision = reportedDecision;
+        dispute.reportedNotes = reportedNotes;
+        return dispute;
     }
 
     /**
@@ -262,5 +290,20 @@ public class Dispute {
 
     public Instant getResolvedAt() {
         return resolvedAt;
+    }
+
+    /** Whether it is the report of a student against a verifier. */
+    public boolean isUserReport() {
+        return sourceType == DisputeSourceType.USER_REPORT;
+    }
+
+    /** For a report: the decision of the reported verifier; null otherwise. */
+    public String getReportedDecision() {
+        return reportedDecision;
+    }
+
+    /** For a report: the notes of the reported verifier; null otherwise. */
+    public String getReportedNotes() {
+        return reportedNotes;
     }
 }

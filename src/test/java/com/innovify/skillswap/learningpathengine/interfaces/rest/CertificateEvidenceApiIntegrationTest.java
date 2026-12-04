@@ -139,12 +139,17 @@ class CertificateEvidenceApiIntegrationTest extends PostgresIntegrationTest {
                 .andReturn();
     }
 
-    /** A certificate of Ana that passed the risk check (Unverified): it can be evidence. */
+    /**
+     * A certificate of Ana that passed the risk check before R4 (Unverified with low risk): it can be evidence. Since
+     * R4 a low-risk upload is Verified on its own, so the status is set back as such a certificate was stored.
+     */
     private int uploadEvidence(String courseName, String ocrText) throws Exception {
         MvcResult result = upload(anaToken, newFile(), courseName, ocrText);
         assertThat(status(result)).isEqualTo(201);
-        assertThat(this.<String>read(result, "$.status")).isEqualTo("Unverified");
-        return read(result, "$.id");
+        assertThat(this.<String>read(result, "$.status")).isEqualTo("Verified");
+        int id = read(result, "$.id");
+        execute("UPDATE certificates SET status = 'Unverified', verified_at = NULL WHERE id = " + id);
+        return id;
     }
 
     /** A certificate of Ana that is suspicious: Bob registered the same file before. */

@@ -1,12 +1,12 @@
 package com.innovify.skillswap.credentialverification.domain;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.RiskLevel;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationMethod;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationStatus;
 import org.junit.jupiter.api.Test;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The values are what the database stores and the API exposes, as written by the C# API. */
 class VerificationEnumsTest {
@@ -14,7 +14,7 @@ class VerificationEnumsTest {
     @Test
     void status_valuesArePascalCase() {
         assertThat(VerificationStatus.values()).extracting(VerificationStatus::value)
-                .containsExactly("Pending", "Unverified", "Suspicious", "Verified", "Rejected");
+                .containsExactly("Pending", "Unverified", "Suspicious", "UnderReview", "Verified", "Rejected");
     }
 
     @Test

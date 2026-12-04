@@ -5,29 +5,31 @@ import com.innovify.skillswap.credentialverification.application.queryservices.C
 import com.innovify.skillswap.credentialverification.domain.model.CredentialVerificationError;
 import com.innovify.skillswap.credentialverification.domain.model.aggregates.Certificate;
 import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateDisputeCommand;
+import com.innovify.skillswap.credentialverification.domain.model.commands.ResolveCertificateReviewCommand;
+import com.innovify.skillswap.credentialverification.domain.model.commands.StartCertificateReviewCommand;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationStatus;
 import com.innovify.skillswap.credentialverification.domain.repositories.CertificateRepository;
 import com.innovify.skillswap.credentialverification.domain.services.HolderNameMatcher;
 import com.innovify.skillswap.iam.application.acl.IamContextFacade;
+import com.innovify.skillswap.shared.application.Result;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Objects;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import org.springframework.stereotype.Service;
-
-import java.util.Comparator;
-import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.stereotype.Service;
 
 @Service
 public class CredentialContextFacadeImpl implements CredentialContextFacade {
 
     private static final Set<VerificationStatus> EVIDENCE_STATUSES =
-            Set.of(VerificationStatus.UNVERIFIED, VerificationStatus.VERIFIED);
+            Set.of(VerificationStatus.UNVERIFIED, VerificationStatus.UNDER_REVIEW, VerificationStatus.VERIFIED);
 
     /** The most certificates already registered that the reviewer gets to compare. */
     public static final int MAX_CERTIFICATE_MATCHES = 5;
@@ -78,7 +80,8 @@ public class CredentialContextFacadeImpl implements CredentialContextFacade {
         return new CertificateEvidence(certificate.getId(), certificate.getOwnerId(), certificate.getCourseName(),
                 certificate.getInstitutionName(), certificate.getOcrText(),
                 EVIDENCE_STATUSES.contains(certificate.getStatus()),
-                certificate.getStatus() == VerificationStatus.VERIFIED);
+                certificate.getStatus() == VerificationStatus.VERIFIED, certificate.requiresReview(),
+                certificate.getStatus() == VerificationStatus.UNDER_REVIEW);
     }
 
     @Override
@@ -152,6 +155,28 @@ public class CredentialContextFacadeImpl implements CredentialContextFacade {
                                                                  String reason) {
         var result = commandService.handle(
                 new ResolveCertificateDisputeCommand(certificateId, authentic, abbreviate(reason)));
+        if (result.isSuccess()) {
+            return CertificateReviewOutcome.RESOLVED;
+        }
+        if (result.error() == CredentialVerificationError.CERTIFICATE_NOT_FOUND) {
+            return CertificateReviewOutcome.NOT_FOUND;
+        }
+        return result.error() == CredentialVerificationError.INVALID_STATUS_TRANSITION
+                ? CertificateReviewOutcome.NOT_SUSPICIOUS
+                : CertificateReviewOutcome.FAILED;
+    }
+
+    @Override
+    public CertificateReviewOutcome startCertificateReview(int certificateId) {
+        return toOutcome(commandService.handle(new StartCertificateReviewCommand(certificateId)));
+    }
+
+    @Override
+    public CertificateReviewOutcome resolveCertificateReview(int certificateId, boolean approved, String reason) {
+        return toOutcome(commandService.handle(new ResolveCertificateReviewCommand(certificateId, approved, reason)));
+    }
+
+    private static CertificateReviewOutcome toOutcome(Result<?> result) {
         if (result.isSuccess()) {
             return CertificateReviewOutcome.RESOLVED;
         }

@@ -9,6 +9,15 @@ import com.innovify.skillswap.learningpathengine.domain.model.aggregates.Learnin
  * @param pathNodeId    the node the certificate is now linked to
  * @param certificateId the certificate
  * @param affinity      the affinity between the certificate and the skill of the node (at least the threshold)
+ * @param certificateStatus  what the link did to the certificate (R4): Verified (low risk, the node is completed),
+ *                           UnderReview (medium risk, a verifier reviews it as a case) or Unverified (only linked)
+ * @param verificationCaseId the case opened for a medium-risk certificate; null otherwise
  */
-public record CertificateLinkOutcome(LearningPath path, int pathNodeId, int certificateId, double affinity) {
+public record CertificateLinkOutcome(LearningPath path, int pathNodeId, int certificateId, double affinity,
+                                     String certificateStatus, Integer verificationCaseId) {
+
+    /** A certificate that was only linked, as evidence. */
+    public CertificateLinkOutcome(LearningPath path, int pathNodeId, int certificateId, double affinity) {
+        this(path, pathNodeId, certificateId, affinity, "Unverified", null);
+    }
 }

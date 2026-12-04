@@ -39,7 +39,10 @@ public interface VerificationCaseRepository {
     /** The cases of the skill that still wait for a verifier, oldest first. */
     List<VerificationCase> findPendingBySkillTag(String skillTag);
 
-    /** How many cases the student opened from that moment on, whatever their state (appeals do not open cases). */
+    /**
+     * How many cases the student opened from that moment on, whatever their state (appeals do not open cases). The
+     * cases of medium-risk certificates are not escalations, so they are not counted (R4).
+     */
     int countOpenedByStudentSince(int studentId, Instant since);
 
     /**

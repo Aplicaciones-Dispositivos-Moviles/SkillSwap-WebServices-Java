@@ -31,7 +31,8 @@ class QueryServicesImplTest {
     private final FakeLearningPathContextFacade learningPath = new FakeLearningPathContextFacade();
 
     private VerificationCaseQueryServiceImpl caseService() {
-        return new VerificationCaseQueryServiceImpl(cases, attempts, learningPath);
+        return new VerificationCaseQueryServiceImpl(cases, attempts, learningPath,
+                new com.innovify.skillswap.learningpathengine.application.fakes.FakeCredentialContextFacade());
     }
 
     private AssessmentAttempt addAttempt(List<Integer> answers) {

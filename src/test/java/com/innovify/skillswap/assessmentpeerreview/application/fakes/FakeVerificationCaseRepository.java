@@ -117,7 +117,7 @@ public class FakeVerificationCaseRepository implements VerificationCaseRepositor
     @Override
     public int countOpenedByStudentSince(int studentId, Instant since) {
         return (int) cases.stream()
-                .filter(c -> c.getStudentId() == studentId && !c.getOpenedAt().isBefore(since))
+                .filter(c -> c.getStudentId() == studentId && !c.getOpenedAt().isBefore(since) && !c.isCertificateCase())
                 .count();
     }
 

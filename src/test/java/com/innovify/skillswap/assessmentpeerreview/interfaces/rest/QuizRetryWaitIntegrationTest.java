@@ -147,6 +147,8 @@ class QuizRetryWaitIntegrationTest extends PostgresIntegrationTest {
     private static void assertRetryAt(MvcResult result, Instant failedAt, Duration wait) throws Exception {
         assertThat(status(result)).as(body(result)).isEqualTo(409);
         assertThat((String) read(result, "$.title")).isEqualTo("QuizRetryNotYetAllowed");
+        // The message is read by the student: no raw placeholder, the time goes in the retryAt field.
+        assertThat((String) read(result, "$.detail")).isNotBlank().doesNotContain("retryAt");
         Instant retryAt = Instant.parse(read(result, "$.retryAt"));
         assertThat(Duration.between(failedAt.plus(wait), retryAt).abs()).isLessThan(Duration.ofSeconds(1));
     }

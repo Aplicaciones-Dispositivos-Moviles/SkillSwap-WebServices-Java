@@ -277,9 +277,10 @@ class CertificateRiskApiIntegrationTest extends PostgresIntegrationTest {
         assertThat(status(result)).as(body(result)).isEqualTo(200);
         assertThat(certificateStatus(certificateId)).isEqualTo("Rejected");
         assertThat(nodeStatus(nodeId)).isEqualTo(before);
-        // The rejection already rejected the certificate: the case is not appealed.
-        assertThat(status(call(post("/api/v1/verification-cases/" + caseId + "/appeal"), anaToken, null)))
-                .isEqualTo(409);
+        // The rejection already rejected the certificate: the case is not appealed (it was never appealed either).
+        MvcResult appeal = call(post("/api/v1/verification-cases/" + caseId + "/appeal"), anaToken, null);
+        assertThat(status(appeal)).isEqualTo(409);
+        assertThat((String) read(appeal, "$.title")).isEqualTo("CaseNotAppealable");
     }
 
     @Test

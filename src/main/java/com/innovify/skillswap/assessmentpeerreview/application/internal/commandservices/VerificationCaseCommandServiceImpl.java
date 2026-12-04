@@ -200,10 +200,12 @@ public class VerificationCaseCommandServiceImpl implements VerificationCaseComma
                 return failures.failure(AssessmentPeerReviewError.NOT_CASE_OWNER);
             }
             if (!verificationCase.canBeAppealed()) {
-                // A rejected case with no appeals left is a different problem from one that cannot be appealed.
-                boolean rejected = !verificationCase.isOpen()
-                        && verificationCase.getDecision() == ReviewDecision.REJECTED;
-                return failures.failure(rejected
+                // A rejected case with no appeals left is a different problem from one that cannot be appealed. A
+                // Certificate case is never appealed (R4), so it was not appealed already either.
+                boolean appealUsed = !verificationCase.isOpen()
+                        && verificationCase.getDecision() == ReviewDecision.REJECTED
+                        && !verificationCase.isCertificateCase();
+                return failures.failure(appealUsed
                         ? AssessmentPeerReviewError.APPEAL_ALREADY_USED
                         : AssessmentPeerReviewError.CASE_NOT_APPEALABLE);
             }

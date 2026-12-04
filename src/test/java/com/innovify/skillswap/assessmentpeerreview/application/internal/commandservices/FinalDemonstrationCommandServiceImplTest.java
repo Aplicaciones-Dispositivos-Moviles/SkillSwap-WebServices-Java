@@ -130,6 +130,25 @@ class FinalDemonstrationCommandServiceImplTest {
     }
 
     @Test
+    void start_ofAPathWithManySkills_cutsTheSkillListSoTheInstructionsFit() {
+        String[] skills = new String[120];
+        for (int i = 0; i < skills.length; i++) {
+            skills[i] = "advanced-distributed-systems-topic-" + i;
+        }
+        skills[0] = "java";
+        learningPath.addPath(8, STUDENT, true, skills);
+
+        Result<FinalDemonstration> result = service.handle(new StartFinalDemonstrationCommand(STUDENT, 8,
+                DemonstrationModality.ADVANCED_PROJECT));
+
+        assertThat(result.isSuccess()).as(String.valueOf(result.error())).isTrue();
+        String instructions = result.value().getInstructions();
+        assertThat(instructions).hasSizeLessThanOrEqualTo(FinalDemonstration.MAX_INSTRUCTIONS_LENGTH)
+                .startsWith("Build a project").contains("java, advanced distributed systems topic 1")
+                .contains("…").contains("3 days").contains("70");
+    }
+
+    @Test
     void start_writesTheInstructionsInTheLanguageOfTheRequest() {
         LocaleContextHolder.setLocale(Locale.forLanguageTag("es-419"));
 

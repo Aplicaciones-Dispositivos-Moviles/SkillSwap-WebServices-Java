@@ -198,10 +198,22 @@ public class FinalDemonstrationCommandServiceImpl implements FinalDemonstrationC
         return change.apply(locked.get());
     }
 
-    /** The fixed statement of the modality with the skills of the path, in the language of the request (no AI). */
+    /**
+     * The fixed statement of the modality with the skills of the path, in the language of the request (no AI). A path
+     * with so many skills that the statement would not fit in {@value FinalDemonstration#MAX_INSTRUCTIONS_LENGTH}
+     * characters lists the first ones and ends the list with an ellipsis.
+     */
     private String instructions(DemonstrationModality modality, List<String> skillTags) {
-        String skills = String.join(", ", skillTags.stream().map(tag -> tag.replace('-', ' ')).toList());
         String code = "FinalDemonstrationInstructions" + modality.value();
+        String withoutSkills = messageSource.getMessage(code, new Object[]{""}, LocaleContextHolder.getLocale());
+        int room = FinalDemonstration.MAX_INSTRUCTIONS_LENGTH - withoutSkills.strip().length();
+
+        String skills = String.join(", ", skillTags.stream().map(tag -> tag.replace('-', ' ')).toList());
+        if (skills.length() > room) {
+            String cut = skills.substring(0, Math.max(0, room - 1));
+            int lastSeparator = cut.lastIndexOf(", ");
+            skills = (lastSeparator > 0 ? cut.substring(0, lastSeparator) : cut) + "\u2026";
+        }
         return messageSource.getMessage(code, new Object[]{skills}, LocaleContextHolder.getLocale());
     }
 }

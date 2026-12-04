@@ -8,8 +8,8 @@
 -- before this version (a few test rows) are migrated as follows:
 --   started_at   = created_at (when the student scheduled it)
 --   due_at       = scheduled_at (or created_at, if later) plus the time limit of the modality, so the student keeps
---                  at least the moment they had chosen; a 'Scheduled' row whose deadline already passed is expired by the scheduler (or shown
---                  as expired when it is read) and the student can start again.
+--                  at least the moment they had chosen; a 'Scheduled' row whose deadline already passed is
+--                  expired by the scheduler (or shown as expired when it is read) and the student can start again.
 --   instructions = the fixed statement of the modality, in Spanish (the language of the users so far), with the skill
 --                  of the demonstration.
 ALTER TABLE final_demonstrations

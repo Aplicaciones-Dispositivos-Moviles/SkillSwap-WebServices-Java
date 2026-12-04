@@ -178,7 +178,8 @@ class AssessmentPeerReviewApiIntegrationTest extends PostgresIntegrationTest {
     /** The student completes the skill and becomes a verifier of it. */
     private void enroll(User student, String token) throws Exception {
         passAssessment(student, token);
-        transactionOperations.executeWithoutResult(status -> verifierEnablement.enable(student.getId(), List.of(SKILL)));
+        transactionOperations.executeWithoutResult(status -> verifierEnablement.enable(student.getId(),
+                List.of(SKILL)));
     }
 
     private MvcResult getCase(String token, int caseId) throws Exception {

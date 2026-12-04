@@ -137,8 +137,8 @@ public class FinalDemonstrationsController {
 
     /**
      * The student cancels a demonstration that has no video yet, so the path can start another one. 200; 403 (not the
-     * owner), 404, or 409 (DemonstrationNotScheduled: it already has a video or was closed; DemonstrationDeadlinePassed:
-     * its deadline passed, so it is now Expired).
+     * owner), 404, or 409 (DemonstrationNotScheduled: it already has a video or was closed;
+     * DemonstrationDeadlinePassed: its deadline passed, so it is now Expired).
      */
     @PatchMapping("/{id:\\d+}/cancel")
     @PreAuthorize("hasRole('STUDENT')")

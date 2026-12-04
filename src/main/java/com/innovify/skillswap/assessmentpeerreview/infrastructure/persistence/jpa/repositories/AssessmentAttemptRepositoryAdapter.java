@@ -47,4 +47,9 @@ public class AssessmentAttemptRepositoryAdapter implements AssessmentAttemptRepo
                 : jpaRepository.findByPassedTrueAndStudentIdNotAndSkillTagOrderByCompletedAtDescIdDesc(
                         excludedStudentId, skillTag, page);
     }
+
+    @Override
+    public Optional<Instant> findLatestFailedAt(int studentId, int pathNodeId) {
+        return jpaRepository.findLatestFailed(studentId, pathNodeId).map(AssessmentAttempt::getCompletedAt);
+    }
 }

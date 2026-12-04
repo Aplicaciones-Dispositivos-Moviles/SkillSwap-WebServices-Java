@@ -104,6 +104,15 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
                 .orElseThrow();
     }
 
+    /** R7: moves the failed attempts back past the wait of any plan, so the student can try the node again. */
+    private void retryWaitIsOver() {
+        try {
+            execute("UPDATE assessment_attempts SET completed_at = completed_at - interval '25 hours'");
+        } catch (java.sql.SQLException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
     /** Declares the goal of the student (once) and generates a new assessment for the node of the skill. */
     private BlueprintView newBlueprint(int studentId) {
         if (pathQueries.handle(new GetLearningPathByStudentIdQuery(studentId)).isEmpty()) {
@@ -198,6 +207,7 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
     @Test
     void submit_whileACaseIsOpen_isRejected() {
         failAssessment(1);
+        retryWaitIsOver();
         BlueprintView again = newBlueprint(1);
 
         Result<SubmitAssessmentAttemptOutcome> result = submit(1, again, passing(again));
@@ -314,6 +324,7 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
         assertThat(result.isSuccess()).as(result.message()).isTrue();
         assertThat(node(1, SKILL).getStatus()).isEqualTo(NodeStatus.AVAILABLE);
 
+        retryWaitIsOver();
         SubmitAssessmentAttemptOutcome retry = passAssessment(1);
         assertThat(retry.attempt().isPassed()).isTrue();
         assertThat(node(1, SKILL).getStatus()).isEqualTo(NodeStatus.COMPLETED);
@@ -444,6 +455,7 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
         enrollVerifier(2);
         int firstCase = failAssessment(1).verificationCase().getId();
         reject(firstCase, 2);
+        retryWaitIsOver();
         failAssessment(1);
 
         Result<VerificationCase> result = appeal(firstCase, 1);

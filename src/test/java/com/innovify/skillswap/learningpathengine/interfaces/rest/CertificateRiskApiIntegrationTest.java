@@ -264,6 +264,27 @@ class CertificateRiskApiIntegrationTest extends PostgresIntegrationTest {
         assertThat(queryString("SELECT risk_score FROM certificates WHERE id = " + certificateId)).isEqualTo("30");
     }
 
+    @Test
+    @DisplayName("R4: an old Unverified certificate whose file was registered by someone else since is Suspicious "
+            + "and cannot be linked")
+    void link_legacyCertificateNowHighRisk_isSuspiciousAndReturns409() throws Exception {
+        int nodeId = nodeId();
+        byte[] file = newFile();
+        MvcResult uploaded = upload(anaToken, file, null);
+        int certificateId = read(uploaded, "$.id");
+        makeLegacyUnverified(certificateId);
+        // Bob registers the same file afterwards (+50, high risk).
+        assertThat(status(upload(bobToken, file, null))).isEqualTo(201);
+
+        MvcResult result = link(nodeId, certificateId);
+
+        assertThat(status(result)).as(body(result)).isEqualTo(409);
+        assertThat((String) read(result, "$.title")).isEqualTo("CertificateNotVerified");
+        assertThat(certificateStatus(certificateId)).isEqualTo("Suspicious");
+        assertThat(nodeStatus(nodeId)).isNotEqualTo("Completed");
+        assertThat(queryString("SELECT count(*) FROM verification_cases")).isEqualTo("0");
+    }
+
     // ---------- Medium risk ----------
 
     @Test

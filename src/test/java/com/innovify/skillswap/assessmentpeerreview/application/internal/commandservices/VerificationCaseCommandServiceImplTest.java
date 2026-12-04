@@ -3,17 +3,17 @@ package com.innovify.skillswap.assessmentpeerreview.application.internal.command
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeDomainEventPublisher;
+import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeLearningPathContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeReviewDeadlinePolicyRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeSubscriptionContextFacade;
-import com.innovify.skillswap.assessmentpeerreview.application.internal.ReviewDeadlineResolver;
-import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeLearningPathContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerificationCaseRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.FakeVerifierProfileRepository;
 import com.innovify.skillswap.assessmentpeerreview.application.fakes.TestMessages;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.CaseAssignmentServiceImpl;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.ReviewDeadlineResolver;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.AssessmentPeerReviewError;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerificationCase;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
-import com.innovify.skillswap.assessmentpeerreview.application.internal.CaseAssignmentServiceImpl;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.AppealVerificationCaseCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.AttachCaseEvidenceCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ResolveVerificationCaseCommand;
@@ -53,12 +53,15 @@ class VerificationCaseCommandServiceImplTest {
     private final FakeSubscriptionContextFacade plans = new FakeSubscriptionContextFacade();
     private VerificationCaseCommandServiceImpl service;
 
+    private final com.innovify.skillswap.learningpathengine.application.fakes.FakeCredentialContextFacade credentials =
+            new com.innovify.skillswap.learningpathengine.application.fakes.FakeCredentialContextFacade();
+
     @BeforeEach
     void setUp() {
         LocaleContextHolder.setLocale(Locale.US);
         service = new VerificationCaseCommandServiceImpl(cases, profiles,
                 new CaseAssignmentServiceImpl(profiles, cases, new DefaultVerifierMatcher(), assignments), learningPath,
-                new ReviewDeadlineResolver(policies, plans), events, TransactionOperations.withoutTransaction(),
+                credentials, new ReviewDeadlineResolver(policies, plans), events, TransactionOperations.withoutTransaction(),
                 TestMessages.source());
     }
 

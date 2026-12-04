@@ -1,13 +1,10 @@
 package com.innovify.skillswap.assessmentpeerreview.interfaces.rest.transform;
-import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.ReevaluationCandidateResource;
-import com.innovify.skillswap.assessmentpeerreview.application.queryservices.ReevaluationCandidate;
-import com.innovify.skillswap.assessmentpeerreview.application.queryservices.StudentReevaluation;
-import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.StudentReevaluationResource;
-
 import com.innovify.skillswap.assessmentpeerreview.application.commandservices.EscalationLimitReached;
 import com.innovify.skillswap.assessmentpeerreview.application.commandservices.SubmitAssessmentAttemptOutcome;
 import com.innovify.skillswap.assessmentpeerreview.application.queryservices.AssessmentAttemptDetail;
 import com.innovify.skillswap.assessmentpeerreview.application.queryservices.MiniProjectSubmissionDetail;
+import com.innovify.skillswap.assessmentpeerreview.application.queryservices.ReevaluationCandidate;
+import com.innovify.skillswap.assessmentpeerreview.application.queryservices.StudentReevaluation;
 import com.innovify.skillswap.assessmentpeerreview.application.queryservices.VerificationCaseDetail;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.AssessmentAttempt;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.FinalDemonstration;
@@ -20,10 +17,13 @@ import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.Fai
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.FinalDemonstrationResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.MiniProjectSubmissionResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.PlanLimitReachedResource;
+import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.ReevaluationCandidateResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.ReevaluationResource;
+import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.StudentReevaluationResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.VerificationCaseDetailResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.VerificationCaseResource;
 import com.innovify.skillswap.assessmentpeerreview.interfaces.rest.resources.VerifierProfileResource;
+import java.time.Instant;
 
 /** Builds the resources of the Assessment and Peer Review API from the aggregates. */
 public final class AssessmentPeerReviewResourceAssemblers {
@@ -118,6 +118,11 @@ public final class AssessmentPeerReviewResourceAssemblers {
     }
 
     public static VerificationCaseResource toResource(VerificationCase verificationCase) {
+        return toResource(verificationCase, verificationCase.getEvidenceUrl());
+    }
+
+    /** @param evidenceUrl the evidence to show: the stored link, or the temporary link to the certificate file (R4) */
+    public static VerificationCaseResource toResource(VerificationCase verificationCase, String evidenceUrl) {
         return new VerificationCaseResource(
                 verificationCase.getId(),
                 verificationCase.getAttemptId(),
@@ -130,17 +135,24 @@ public final class AssessmentPeerReviewResourceAssemblers {
                 verificationCase.getStatus().value(),
                 verificationCase.getDecision() == null ? null : verificationCase.getDecision().value(),
                 verificationCase.getRubricNotes(),
-                verificationCase.getEvidenceUrl(),
+                evidenceUrl,
                 verificationCase.getAppealCount(),
                 verificationCase.getOpenedAt(),
                 verificationCase.getReviewDueAt(),
                 verificationCase.getAssignedAt(),
-                verificationCase.getResolvedAt());
+                verificationCase.getResolvedAt(),
+                verificationCase.isReported(),
+                verificationCase.getCertificateId());
     }
 
     public static VerificationCaseDetailResource toResource(VerificationCaseDetail detail) {
+        return toResource(detail, detail.verificationCase().getEvidenceUrl());
+    }
+
+    /** @param evidenceUrl the evidence to show (see {@link #toResource(VerificationCase, String)}) */
+    public static VerificationCaseDetailResource toResource(VerificationCaseDetail detail, String evidenceUrl) {
         return new VerificationCaseDetailResource(
-                toResource(detail.verificationCase()),
+                toResource(detail.verificationCase(), evidenceUrl),
                 detail.attempt() == null ? null : toResource(detail.attempt(), detail.verificationCase()),
                 detail.failedQuestions().stream()
                         .map(question -> new FailedQuestionResource(question.position(), question.text(),
@@ -160,13 +172,15 @@ public final class AssessmentPeerReviewResourceAssemblers {
                 profile.getCreatedAt(),
                 profile.isSuspended(),
                 profile.getSuspendedAt(),
-                profile.getSuspensionReason());
+                profile.getSuspensionReason(),
+                profile.isFounder());
     }
 
     public static FinalDemonstrationResource toResource(FinalDemonstration demonstration) {
         return new FinalDemonstrationResource(demonstration.getId(), demonstration.getStudentId(),
                 demonstration.getLearningPathId(), demonstration.getSkillTag(), demonstration.getVerifierUserId(),
-                demonstration.getModality().value(), demonstration.getScheduledAt(), demonstration.getStatus().value(),
+                demonstration.getModality().value(), demonstration.getStartedAt(), demonstration.getDueAt(),
+                demonstration.getInstructions(), demonstration.statusAt(Instant.now()).value(),
                 demonstration.getCreatedAt(), demonstration.getUpdatedAt(), demonstration.hasVideo(),
                 demonstration.getVideoContentType(), demonstration.getVideoSubmittedAt(), demonstration.getScore(),
                 demonstration.getFeedback(), demonstration.getReviewedAt());

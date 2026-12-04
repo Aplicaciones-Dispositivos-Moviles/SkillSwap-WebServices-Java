@@ -32,6 +32,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.VerifierEnablementService;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * The Reputation API end to end, fed by the real events of Assessment &amp; Peer Review. Reading a reputation is
@@ -50,6 +52,13 @@ class ReputationApiIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     private WebApplicationContext context;
+
+    /** Enables verifiers as an approved final demonstration does (R1). */
+    @Autowired
+    private VerifierEnablementService verifierEnablement;
+
+    @Autowired
+    private TransactionOperations transactionOperations;
 
     @Autowired
     private UserRepository userRepository;
@@ -173,8 +182,8 @@ class ReputationApiIntegrationTest extends PostgresIntegrationTest {
     /** The student completes the skill and becomes a verifier of it. */
     private void enroll(User student, String token) throws Exception {
         passAssessment(student, token);
-        MvcResult created = call(post(PROFILES), token, "{\"skillTag\":\"" + SKILL + "\"}");
-        assertThat(status(created)).as(body(created)).isEqualTo(201);
+        transactionOperations.executeWithoutResult(status -> verifierEnablement.enable(student.getId(),
+                List.of(SKILL)));
     }
 
     private MvcResult getCase(String token, int caseId) throws Exception {
@@ -289,6 +298,23 @@ class ReputationApiIntegrationTest extends PostgresIntegrationTest {
         assertThat((int) read(result, "$.overturnedDecisionsCount")).isZero();
         assertThat((int) read(result, "$.sanctionsCount")).isZero();
         assertThat((int) read(result, "$.score")).isEqualTo(100);
+        assertThat((Boolean) read(result, "$.founder")).isFalse();
+        assertThat((Boolean) read(result, "$.seniorVerifier")).isFalse();
+    }
+
+    @Test
+    void reliability_ofAFounder_isSeniorWithAReliabilityOf90WhateverTheRank() throws Exception {
+        enroll(bob, bobToken);
+        int caseId = failAssessment(ana, anaToken);
+        assertThat(status(decide(bobToken, caseId, "Approved", "Buen trabajo"))).isEqualTo(200);
+        execute("UPDATE verifier_profiles SET founder = true WHERE verifier_user_id = " + bob.getId());
+
+        MvcResult result = reliability(bobToken, bob);
+
+        assertThat(status(result)).isEqualTo(200);
+        assertThat((String) read(result, "$.rank")).isEqualTo("Bronze");
+        assertThat((Boolean) read(result, "$.founder")).isTrue();
+        assertThat((Boolean) read(result, "$.seniorVerifier")).isTrue();
     }
 
     @Test

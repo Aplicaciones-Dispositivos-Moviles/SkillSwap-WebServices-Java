@@ -1,7 +1,9 @@
 package com.innovify.skillswap.assessmentpeerreview.application.fakes;
 
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.FinalDemonstration;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationStatus;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.FinalDemonstrationRepository;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -76,9 +78,15 @@ public class FakeFinalDemonstrationRepository implements FinalDemonstrationRepos
     public List<FinalDemonstration> findByVerifierUserId(int verifierUserId) {
         return demonstrations.stream()
                 .filter(d -> d.getVerifierUserId() == verifierUserId
-                        && d.getStatus() != com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects
-                        .DemonstrationStatus.CANCELLED)
-                .sorted(Comparator.comparing(FinalDemonstration::getScheduledAt)).toList();
+                        && d.getStatus() != DemonstrationStatus.CANCELLED
+                        && d.getStatus() != DemonstrationStatus.EXPIRED)
+                .sorted(Comparator.comparing(FinalDemonstration::getDueAt)).toList();
+    }
+
+    @Override
+    public List<Integer> findOverdueIds(Instant now) {
+        return demonstrations.stream().filter(d -> d.isOverdue(now))
+                .sorted(Comparator.comparing(FinalDemonstration::getDueAt)).map(FinalDemonstration::getId).toList();
     }
 
     @Override

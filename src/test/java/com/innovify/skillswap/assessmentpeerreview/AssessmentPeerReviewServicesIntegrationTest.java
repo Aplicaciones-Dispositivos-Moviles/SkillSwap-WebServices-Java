@@ -17,7 +17,6 @@ import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.Verif
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.AppealVerificationCaseCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.AttachCaseEvidenceCommand;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.CreateVerifierProfileCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ResolveVerificationCaseCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.SubmitAssessmentAttemptCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.UpdateVerifierAvailabilityCommand;
@@ -50,6 +49,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.VerifierEnablementService;
+import org.springframework.transaction.support.TransactionOperations;
+import java.util.Optional;
 
 /**
  * The Assessment &amp; Peer Review services against the real Spring wiring, the real Learning Path Engine and a
@@ -62,6 +64,13 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
 
     @Autowired
     private AssessmentAttemptCommandService attemptCommands;
+
+    /** Enables verifiers as an approved final demonstration does (R1). */
+    @Autowired
+    private VerifierEnablementService verifierEnablement;
+
+    @Autowired
+    private TransactionOperations transactionOperations;
 
     @Autowired
     private VerificationCaseCommandService caseCommands;
@@ -102,6 +111,15 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
     private PathNode node(int studentId, String skill) {
         return pathOf(studentId).getNodes().stream().filter(n -> n.getSkillTag().equals(skill)).findFirst()
                 .orElseThrow();
+    }
+
+    /** R7: moves the failed attempts back past the wait of any plan, so the student can try the node again. */
+    private void retryWaitIsOver() {
+        try {
+            execute("UPDATE assessment_attempts SET completed_at = completed_at - interval '25 hours'");
+        } catch (java.sql.SQLException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     /** Declares the goal of the student (once) and generates a new assessment for the node of the skill. */
@@ -153,8 +171,9 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
     /** The student passes the assessment of the skill and becomes a verifier of it. */
     private void enrollVerifier(int userId) {
         passAssessment(userId);
-        Result<VerifierProfile> result = profileCommands.handle(new CreateVerifierProfileCommand(userId, SKILL));
-        assertThat(result.isSuccess()).as(result.message()).isTrue();
+        Optional<VerifierProfile> enabled = transactionOperations.execute(
+                status -> verifierEnablement.enable(userId, List.of(SKILL)));
+        assertThat(enabled).isPresent();
     }
 
     private VerificationCase reload(int caseId) {
@@ -198,6 +217,7 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
     @Test
     void submit_whileACaseIsOpen_isRejected() {
         failAssessment(1);
+        retryWaitIsOver();
         BlueprintView again = newBlueprint(1);
 
         Result<SubmitAssessmentAttemptOutcome> result = submit(1, again, passing(again));
@@ -226,13 +246,6 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
     }
 
     // ---------- Verifiers and assignment ----------
-
-    @Test
-    void verifierProfile_requiresTheCompletedSkill() {
-        Result<VerifierProfile> result = profileCommands.handle(new CreateVerifierProfileCommand(2, SKILL));
-
-        assertThat(result.error()).isEqualTo(AssessmentPeerReviewError.SKILL_NOT_COMPLETED);
-    }
 
     @Test
     void verifierProfile_isPersistedAndEnabledForTheSkill() {
@@ -314,6 +327,7 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
         assertThat(result.isSuccess()).as(result.message()).isTrue();
         assertThat(node(1, SKILL).getStatus()).isEqualTo(NodeStatus.AVAILABLE);
 
+        retryWaitIsOver();
         SubmitAssessmentAttemptOutcome retry = passAssessment(1);
         assertThat(retry.attempt().isPassed()).isTrue();
         assertThat(node(1, SKILL).getStatus()).isEqualTo(NodeStatus.COMPLETED);
@@ -444,6 +458,7 @@ class AssessmentPeerReviewServicesIntegrationTest extends PostgresIntegrationTes
         enrollVerifier(2);
         int firstCase = failAssessment(1).verificationCase().getId();
         reject(firstCase, 2);
+        retryWaitIsOver();
         failAssessment(1);
 
         Result<VerificationCase> result = appeal(firstCase, 1);

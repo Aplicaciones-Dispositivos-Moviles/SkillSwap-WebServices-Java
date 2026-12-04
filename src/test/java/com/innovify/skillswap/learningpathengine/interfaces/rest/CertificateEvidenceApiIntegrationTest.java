@@ -139,12 +139,18 @@ class CertificateEvidenceApiIntegrationTest extends PostgresIntegrationTest {
                 .andReturn();
     }
 
-    /** A certificate of Ana that passed the risk check (Unverified): it can be evidence. */
+    /**
+     * A certificate of Ana that passed the risk check before R4 (Unverified with low risk): it can be evidence. Since
+     * R4 a low-risk upload is Verified on its own, so the status is set back as such a certificate was stored.
+     * Linking it to a node reassesses its risk first.
+     */
     private int uploadEvidence(String courseName, String ocrText) throws Exception {
         MvcResult result = upload(anaToken, newFile(), courseName, ocrText);
         assertThat(status(result)).isEqualTo(201);
-        assertThat(this.<String>read(result, "$.status")).isEqualTo("Unverified");
-        return read(result, "$.id");
+        assertThat(this.<String>read(result, "$.status")).isEqualTo("Verified");
+        int id = read(result, "$.id");
+        execute("UPDATE certificates SET status = 'Unverified', verified_at = NULL WHERE id = " + id);
+        return id;
     }
 
     /** A certificate of Ana that is suspicious: Bob registered the same file before. */
@@ -247,7 +253,8 @@ class CertificateEvidenceApiIntegrationTest extends PostgresIntegrationTest {
     // ---------- US15: associate a certificate with a node ----------
 
     @Test
-    @DisplayName("US15 escenario 1: a certificate that covers the skill is linked and enables the assessment")
+    @DisplayName("US15 escenario 1 with R4: an old low-risk certificate that covers the skill is reassessed, "
+            + "Verified and completes the node")
     void link_aCertificateThatCoversTheSkill_returns200AndLinksIt() throws Exception {
         int networkingId = nodeId(declare(anaToken, REST_AND_JWT), "networking-basics");
         int certificateId = uploadEvidence("Redes de computadoras", "");
@@ -259,12 +266,11 @@ class CertificateEvidenceApiIntegrationTest extends PostgresIntegrationTest {
         assertThat(this.<Integer>read(result, "$.certificateId")).isEqualTo(certificateId);
         assertThat(this.<Double>read(result, "$.affinity")).isEqualTo(1.0);
         assertThat(this.<Double>read(result, "$.threshold")).isEqualTo(0.7);
-        assertThat(this.<Boolean>read(result, "$.assessmentEnabled")).isTrue();
+        assertThat(this.<String>read(result, "$.certificateStatus")).isEqualTo("Verified");
         assertThat(this.<Integer>read(result, "$.node.linkedCertificateId")).isEqualTo(certificateId);
-        assertThat(this.<String>read(result, "$.node.status")).isEqualTo("Available");
+        assertThat(this.<String>read(result, "$.node.status")).isEqualTo("Completed");
         assertThat(node(getPath(anaToken, ana.getId()), "networking-basics"))
                 .containsEntry("linkedCertificateId", certificateId);
-        assertThat(status(requestBlueprint(anaToken, networkingId))).isEqualTo(201);
     }
 
     @Test

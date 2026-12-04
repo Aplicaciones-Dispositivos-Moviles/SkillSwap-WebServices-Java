@@ -62,6 +62,11 @@ class ReevaluationQueryServiceImplTest {
         LocaleContextHolder.setLocale(Locale.US);
         ReputationContextFacade reputation = new ReputationContextFacade() {
             @Override
+            public void applySanction(int verifierUserId) {
+                throw new UnsupportedOperationException("Not used by these tests.");
+            }
+
+            @Override
             public boolean isSeniorVerifier(int userId) {
                 return seniors.contains(userId);
             }

@@ -101,9 +101,14 @@ public class VerifierReliability {
         return VerifierRank.fromResolvedCases(resolvedCasesCount);
     }
 
-    /** Whether the verifier is a Verificador senior right now: Gold rank and a reliability of 90 or more. */
-    public boolean isSeniorVerifier() {
-        return SeniorVerifierPolicy.isSenior(resolvedCasesCount, score);
+    /**
+     * Whether the verifier is a Verificador senior right now: a reliability of 90 or more and either the Gold rank or
+     * being a founder.
+     *
+     * @param founder whether the verifier is a founder (kept in their verifier profile)
+     */
+    public boolean isSeniorVerifier(boolean founder) {
+        return SeniorVerifierPolicy.isSenior(resolvedCasesCount, score, founder);
     }
 
     /** The verifier resolved a case, approving or rejecting it. */

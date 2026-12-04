@@ -186,18 +186,88 @@ public class Certificate {
     }
 
     /**
-     * Assigns the risk evaluation and moves the certificate to {@link VerificationStatus#SUSPICIOUS} when the
-     * level is high risk, or to {@link VerificationStatus#UNVERIFIED} otherwise (low risk or review).
+     * Assigns the risk evaluation (R4): a low-risk certificate is accepted on its own ({@link VerificationStatus#VERIFIED}
+     * by the OCR, with no verifier); a medium-risk one stays {@link VerificationStatus#UNVERIFIED} until it is linked
+     * to a node and a verifier reviews it; a high-risk one is {@link VerificationStatus#SUSPICIOUS} and goes to a
+     * Verificador senior.
      *
      * @throws DomainException when the certificate is not pending
      */
     public Certificate assessRisk(RiskAssessment riskAssessment) {
         ensureStatus(VerificationStatus.PENDING, "Risk can only be assessed on a pending certificate.");
+        applyRisk(riskAssessment);
+        return this;
+    }
 
+    /**
+     * Whether it was stored Unverified before risk routing (R4) existed and is not a medium-risk certificate waiting
+     * for its case: its risk has to be calculated again before it can be used.
+     */
+    public boolean needsRiskReassessment() {
+        return status == VerificationStatus.UNVERIFIED && !requiresReview();
+    }
+
+    /**
+     * Calculates the risk again of a certificate stored before R4, with today's data, and routes it like a new one:
+     * low risk is Verified, medium risk waits for its case and high risk is Suspicious.
+     *
+     * @throws DomainException when the certificate does not need a reassessment
+     */
+    public Certificate reassessRisk(RiskAssessment riskAssessment, boolean holderNameMismatch) {
+        if (!needsRiskReassessment()) {
+            throw new DomainException("Only an unverified certificate stored before risk routing can be reassessed.");
+        }
+        if (holderNameMismatch) {
+            this.holderNameMismatch = true;
+        }
+        applyRisk(riskAssessment);
+        return this;
+    }
+
+    private void applyRisk(RiskAssessment riskAssessment) {
         this.riskAssessment = riskAssessment;
-        this.status = riskAssessment.level() == RiskLevel.HIGH_RISK
-                ? VerificationStatus.SUSPICIOUS
-                : VerificationStatus.UNVERIFIED;
+        switch (riskAssessment.level()) {
+            case HIGH_RISK -> this.status = VerificationStatus.SUSPICIOUS;
+            case REVIEW -> this.status = VerificationStatus.UNVERIFIED;
+            case LOW_RISK -> {
+                this.status = VerificationStatus.VERIFIED;
+                this.verifiedAt = Instant.now();
+            }
+        }
+    }
+
+    /** Whether it is a medium-risk certificate still waiting to be reviewed as a case: Unverified with risk Review. */
+    public boolean requiresReview() {
+        return status == VerificationStatus.UNVERIFIED && riskAssessment != null
+                && riskAssessment.level() == RiskLevel.REVIEW;
+    }
+
+    /**
+     * A medium-risk certificate was linked to a node and goes to a verifier as a case (R4).
+     *
+     * @throws DomainException when it is not an Unverified certificate of medium risk
+     */
+    public Certificate startReview() {
+        if (!requiresReview()) {
+            throw new DomainException("Only an unverified certificate of medium risk can be reviewed as a case.");
+        }
+        this.status = VerificationStatus.UNDER_REVIEW;
+        return this;
+    }
+
+    /**
+     * Applies the decision of the verifier of the case of a medium-risk certificate: approved moves it to
+     * {@link VerificationStatus#VERIFIED}, otherwise to {@link VerificationStatus#REJECTED}, keeping why.
+     *
+     * @throws DomainException when the certificate is not under review or the notes are too long
+     */
+    public Certificate resolveReview(boolean approved, String resolutionNotes) {
+        ensureStatus(VerificationStatus.UNDER_REVIEW, "Only a certificate under review can be resolved as a case.");
+        String notes = approved ? null : clean(resolutionNotes, MAX_RESOLUTION_NOTES_LENGTH, "The resolution notes");
+        this.status = approved ? VerificationStatus.VERIFIED : VerificationStatus.REJECTED;
+        this.verificationMethod = VerificationMethod.MANUAL;
+        this.verifiedAt = Instant.now();
+        this.resolutionNotes = notes;
         return this;
     }
 

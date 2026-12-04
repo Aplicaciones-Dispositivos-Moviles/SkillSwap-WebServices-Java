@@ -37,7 +37,8 @@ import org.springframework.context.annotation.Import;
         "revenuecat.webhook-authorization=" + PostgresIntegrationTest.WEBHOOK_AUTHORIZATION,
         "billing.expiration-check-enabled=false",
         "moderation.assignment-retry-enabled=false",
-        "review-deadlines.reassignment-enabled=false"
+        "review-deadlines.reassignment-enabled=false",
+        "final-demonstrations.expiry-enabled=false"
 })
 @Import({FileStorageTestConfig.class, QuestionGenerationTestConfig.class, PaymentGatewayTestConfig.class,
         EmailSenderTestConfig.class, PushNotificationTestConfig.class})

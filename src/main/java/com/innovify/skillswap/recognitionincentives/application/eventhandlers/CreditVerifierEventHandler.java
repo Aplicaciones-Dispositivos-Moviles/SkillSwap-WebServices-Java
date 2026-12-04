@@ -41,6 +41,7 @@ public class CreditVerifierEventHandler implements DomainEventHandler<Verificati
         return switch (caseType) {
             case QUIZ -> ResolvedCaseType.QUIZ;
             case MINI_PROJECT -> ResolvedCaseType.MINI_PROJECT;
+            case CERTIFICATE -> ResolvedCaseType.CERTIFICATE;
         };
     }
 }

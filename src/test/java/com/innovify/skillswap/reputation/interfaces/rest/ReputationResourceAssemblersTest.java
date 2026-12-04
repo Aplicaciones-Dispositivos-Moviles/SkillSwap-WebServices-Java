@@ -43,7 +43,7 @@ class ReputationResourceAssemblersTest {
         reliability.applySanction(calculator);
         setId(reliability, 9);
 
-        var resource = ReputationResourceAssemblers.toResource(reliability);
+        var resource = ReputationResourceAssemblers.toResource(reliability, false);
 
         assertThat(resource.id()).isEqualTo(9);
         assertThat(resource.verifierUserId()).isEqualTo(7);
@@ -52,5 +52,19 @@ class ReputationResourceAssemblersTest {
         assertThat(resource.sanctionsCount()).isEqualTo(1);
         assertThat(resource.score()).isEqualTo(60);
         assertThat(resource.updatedAt()).isEqualTo(reliability.getUpdatedAt());
+        assertThat(resource.founder()).isFalse();
+        assertThat(resource.seniorVerifier()).isFalse();
+    }
+
+    @Test
+    void reliability_ofAFounder_saysSoAndIsSeniorWithAScoreOf90() throws Exception {
+        VerifierReliability reliability = new VerifierReliability(7);
+        setId(reliability, 9);
+
+        var resource = ReputationResourceAssemblers.toResource(reliability, true);
+
+        assertThat(resource.founder()).isTrue();
+        assertThat(resource.rank()).isEqualTo("Bronze");
+        assertThat(resource.seniorVerifier()).isTrue();
     }
 }

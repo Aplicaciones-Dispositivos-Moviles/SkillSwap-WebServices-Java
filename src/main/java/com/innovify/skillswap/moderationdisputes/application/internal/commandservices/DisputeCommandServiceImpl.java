@@ -1,5 +1,7 @@
 package com.innovify.skillswap.moderationdisputes.application.internal.commandservices;
 
+import com.innovify.skillswap.assessmentpeerreview.application.acl.ReportableCaseView;
+import com.innovify.skillswap.assessmentpeerreview.application.acl.VerificationCaseContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierWorkload;
 import com.innovify.skillswap.credentialverification.application.acl.CertificateReviewOutcome;
@@ -9,6 +11,7 @@ import com.innovify.skillswap.moderationdisputes.domain.model.ModerationDisputes
 import com.innovify.skillswap.moderationdisputes.domain.model.aggregates.Dispute;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.AssignPendingDisputesCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.EscalateCertificateReviewCommand;
+import com.innovify.skillswap.moderationdisputes.domain.model.commands.ReportVerifierDecisionCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.commands.ResolveDisputeCommand;
 import com.innovify.skillswap.moderationdisputes.domain.model.events.DisputeAssigned;
 import com.innovify.skillswap.moderationdisputes.domain.model.valueobjects.DisputeOutcome;
@@ -36,7 +39,8 @@ import org.springframework.transaction.support.TransactionOperations;
  * Dispute command service. Not {@code @Transactional}: each change runs in the given {@link TransactionOperations},
  * which must start a new transaction because the escalations come from event handlers that may run after the commit
  * of the transaction that raised the event. A dispute is locked before it is assigned or resolved, so two requests
- * never change it at once, and resolving a certificate review changes the certificate in the same transaction.
+ * never change it at once. Resolving a certificate review changes the certificate, and sanctioning a verifier after
+ * a report records the sanction in Reputation, in the same transaction.
  *
  * <p>The reviewer is chosen among the available verifiers of Assessment &amp; Peer Review; who is a Verificador
  * senior is asked to Reputation. Their workload counts their open verification cases and pending disputes. Each
@@ -52,6 +56,7 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
     private final VerifierProfileContextFacade verifierFacade;
     private final ReputationContextFacade reputationFacade;
     private final CredentialContextFacade credentialFacade;
+    private final VerificationCaseContextFacade caseFacade;
     private final TransactionOperations transactions;
     private final DomainEventPublisher eventPublisher;
     private final ModerationDisputesFailures failures;
@@ -62,6 +67,7 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
                                      VerifierProfileContextFacade verifierFacade,
                                      ReputationContextFacade reputationFacade,
                                      CredentialContextFacade credentialFacade,
+                                     VerificationCaseContextFacade caseFacade,
                                      TransactionOperations transactions,
                                      DomainEventPublisher eventPublisher,
                                      MessageSource messageSource) {
@@ -71,6 +77,7 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
         this.verifierFacade = verifierFacade;
         this.reputationFacade = reputationFacade;
         this.credentialFacade = credentialFacade;
+        this.caseFacade = caseFacade;
         this.transactions = transactions;
         this.eventPublisher = eventPublisher;
         this.failures = new ModerationDisputesFailures(messageSource);
@@ -114,6 +121,68 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
     }
 
     @Override
+    public Result<Dispute> handle(ReportVerifierDecisionCommand command) {
+        String reason = command.reason() == null ? "" : command.reason().strip();
+        if (reason.isEmpty()) {
+            return failures.failure(ModerationDisputesError.REPORT_REASON_REQUIRED);
+        }
+        if (reason.length() > Dispute.MAX_REASON_LENGTH) {
+            return failures.failure(ModerationDisputesError.REPORT_REASON_TOO_LONG);
+        }
+
+        try {
+            Optional<ReportableCaseView> found = caseFacade.getReportableCase(command.caseId());
+            if (found.isEmpty()) {
+                return failures.failure(ModerationDisputesError.CASE_NOT_FOUND);
+            }
+            ReportableCaseView reported = found.get();
+            if (reported.studentId() != command.studentId()) {
+                return failures.failure(ModerationDisputesError.NOT_CASE_OWNER);
+            }
+            if (!reported.resolved() || reported.verifierUserId() == null) {
+                return failures.failure(ModerationDisputesError.CASE_NOT_RESOLVED);
+            }
+            // The student was also the verifier of their own case: there is nobody else to report.
+            if (reported.verifierUserId() == command.studentId()) {
+                return failures.failure(ModerationDisputesError.OWN_DECISION_NOT_REPORTABLE);
+            }
+            if (disputeRepository.findBySource(DisputeSourceType.USER_REPORT, command.caseId()).isPresent()) {
+                return failures.failure(ModerationDisputesError.CASE_ALREADY_REPORTED);
+            }
+
+            Dispute opened = Dispute.userReport(reported.caseId(), reported.studentId(), reported.verifierUserId(),
+                    reason, reported.decision(), reported.rubricNotes());
+            Dispute saved = transactions.execute(status -> {
+                boolean assigned = tryAssign(opened);
+                Dispute stored = disputeRepository.save(opened);
+                // The case shows it was reported; in the same transaction, so both or neither are saved.
+                if (!caseFacade.markReported(reported.caseId())) {
+                    throw new DisputeResolutionAbortedException(ModerationDisputesError.CASE_ALREADY_REPORTED);
+                }
+                if (assigned) {
+                    announceAssignment(stored);
+                }
+                return stored;
+            });
+            log.info("The decision of the verifier {} on the case {} was reported as dispute {} (reviewer {})",
+                    reported.verifierUserId(), command.caseId(), saved.getId(), saved.getAssignedVerifierUserId());
+            return Result.success(saved);
+        } catch (DisputeResolutionAbortedException exception) {
+            return failures.failure(exception.error());
+        } catch (DataIntegrityViolationException exception) {
+            // The same case was reported at the same time by another request.
+            if (disputeRepository.findBySource(DisputeSourceType.USER_REPORT, command.caseId()).isPresent()) {
+                return failures.failure(ModerationDisputesError.CASE_ALREADY_REPORTED);
+            }
+            log.error("Could not report the case {}", command.caseId(), exception);
+            return failures.failure(ModerationDisputesFailures.toError(exception));
+        } catch (RuntimeException exception) {
+            log.error("Could not report the case {}", command.caseId(), exception);
+            return failures.failure(ModerationDisputesFailures.toError(exception));
+        }
+    }
+
+    @Override
     public Result<Dispute> handle(ResolveDisputeCommand command) {
         if (command.outcome() == null) {
             return failures.failure(ModerationDisputesError.INVALID_OUTCOME);
@@ -147,6 +216,11 @@ public class DisputeCommandServiceImpl implements DisputeCommandService {
                 Dispute stored = disputeRepository.save(dispute);
                 if (stored.getSourceType() == DisputeSourceType.CERTIFICATE_REVIEW) {
                     applyToCertificate(stored);
+                }
+                if (stored.isUserReport() && stored.getOutcome() == DisputeOutcome.SANCTIONED) {
+                    // In the same transaction: when the sanction cannot be saved the dispute stays pending, so the
+                    // senior sees the failure and can resolve it again; it is never resolved without its sanction.
+                    reputationFacade.applySanction(stored.getRespondentUserId());
                 }
                 return stored;
             });

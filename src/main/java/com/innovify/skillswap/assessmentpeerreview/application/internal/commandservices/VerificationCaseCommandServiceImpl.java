@@ -1,11 +1,11 @@
 package com.innovify.skillswap.assessmentpeerreview.application.internal.commandservices;
 
 import com.innovify.skillswap.assessmentpeerreview.application.commandservices.VerificationCaseCommandService;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.CaseAssignmentService;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.ReviewDeadlineResolver;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.AssessmentPeerReviewError;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerificationCase;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.VerifierProfile;
-import com.innovify.skillswap.assessmentpeerreview.application.internal.CaseAssignmentService;
-import com.innovify.skillswap.assessmentpeerreview.application.internal.ReviewDeadlineResolver;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.AppealVerificationCaseCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.AttachCaseEvidenceCommand;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ReassignOverdueCaseCommand;
@@ -15,6 +15,8 @@ import com.innovify.skillswap.assessmentpeerreview.domain.model.events.Verificat
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.VerificationCaseRepository;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.VerifierProfileRepository;
+import com.innovify.skillswap.credentialverification.application.acl.CertificateReviewOutcome;
+import com.innovify.skillswap.credentialverification.application.acl.CredentialContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.LearningPathContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.NodeCompletionOutcome;
 import com.innovify.skillswap.shared.application.Result;
@@ -45,6 +47,7 @@ public class VerificationCaseCommandServiceImpl implements VerificationCaseComma
     private final VerifierProfileRepository profileRepository;
     private final CaseAssignmentService assignmentService;
     private final LearningPathContextFacade learningPathFacade;
+    private final CredentialContextFacade credentialFacade;
     private final ReviewDeadlineResolver deadlineResolver;
     private final DomainEventPublisher eventPublisher;
     private final TransactionOperations transactions;
@@ -54,6 +57,7 @@ public class VerificationCaseCommandServiceImpl implements VerificationCaseComma
                                               VerifierProfileRepository profileRepository,
                                               CaseAssignmentService assignmentService,
                                               LearningPathContextFacade learningPathFacade,
+                                              CredentialContextFacade credentialFacade,
                                               ReviewDeadlineResolver deadlineResolver,
                                               DomainEventPublisher eventPublisher,
                                               TransactionOperations transactions,
@@ -62,6 +66,7 @@ public class VerificationCaseCommandServiceImpl implements VerificationCaseComma
         this.profileRepository = profileRepository;
         this.assignmentService = assignmentService;
         this.learningPathFacade = learningPathFacade;
+        this.credentialFacade = credentialFacade;
         this.deadlineResolver = deadlineResolver;
         this.eventPublisher = eventPublisher;
         this.transactions = transactions;
@@ -81,6 +86,10 @@ public class VerificationCaseCommandServiceImpl implements VerificationCaseComma
             }
             if (!verificationCase.isOpen()) {
                 return failures.failure(AssessmentPeerReviewError.CASE_ALREADY_RESOLVED);
+            }
+            // R4: the certificate file is the evidence of a Certificate case; another link would never be shown.
+            if (verificationCase.isCertificateCase()) {
+                return failures.failure(AssessmentPeerReviewError.CASE_EVIDENCE_NOT_ACCEPTED);
             }
 
             try {
@@ -144,6 +153,15 @@ public class VerificationCaseCommandServiceImpl implements VerificationCaseComma
                 VerificationCase stored = caseRepository.save(locked);
                 profileRepository.save(profile.get());
 
+                if (stored.isCertificateCase()) {
+                    // R4: the decision on the case is the decision on the medium-risk certificate.
+                    CertificateReviewOutcome outcome = credentialFacade.resolveCertificateReview(
+                            stored.getCertificateId(), command.decision() == ReviewDecision.APPROVED, notes);
+                    if (outcome != CertificateReviewOutcome.RESOLVED) {
+                        throw new IllegalStateException("The certificate %d could not be resolved: %s"
+                                .formatted(stored.getCertificateId(), outcome));
+                    }
+                }
                 if (command.decision() == ReviewDecision.APPROVED) {
                     // A node that is already completed is not a problem: the student got there anyway.
                     NodeCompletionOutcome completion = learningPathFacade.completeNode(stored.getPathNodeId());
@@ -182,10 +200,12 @@ public class VerificationCaseCommandServiceImpl implements VerificationCaseComma
                 return failures.failure(AssessmentPeerReviewError.NOT_CASE_OWNER);
             }
             if (!verificationCase.canBeAppealed()) {
-                // A rejected case with no appeals left is a different problem from one that cannot be appealed.
-                boolean rejected = !verificationCase.isOpen()
-                        && verificationCase.getDecision() == ReviewDecision.REJECTED;
-                return failures.failure(rejected
+                // A rejected case with no appeals left is a different problem from one that cannot be appealed. A
+                // Certificate case is never appealed (R4), so it was not appealed already either.
+                boolean appealUsed = !verificationCase.isOpen()
+                        && verificationCase.getDecision() == ReviewDecision.REJECTED
+                        && !verificationCase.isCertificateCase();
+                return failures.failure(appealUsed
                         ? AssessmentPeerReviewError.APPEAL_ALREADY_USED
                         : AssessmentPeerReviewError.CASE_NOT_APPEALABLE);
             }

@@ -11,4 +11,6 @@ public interface VerifierProfileJpaRepository extends JpaRepository<VerifierProf
     Optional<VerifierProfile> findByVerifierUserId(int verifierUserId);
 
     List<VerifierProfile> findByVerifiedTrue();
+
+    List<VerifierProfile> findByFounderTrueAndVerifiedTrue();
 }

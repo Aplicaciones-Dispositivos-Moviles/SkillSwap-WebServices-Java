@@ -1,9 +1,11 @@
 package com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects;
 
-/** What the student handed in for review: the answers of a quiz or a mini-project. */
+/** What the student handed in for review: the answers of a quiz, a mini-project or a medium-risk certificate. */
 public enum CaseType {
     QUIZ("Quiz"),
-    MINI_PROJECT("MiniProject");
+    MINI_PROJECT("MiniProject"),
+    /** A medium-risk certificate linked to a node (R4); its file is the evidence. */
+    CERTIFICATE("Certificate");
 
     private final String value;
 

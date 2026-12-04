@@ -1,11 +1,11 @@
 package com.innovify.skillswap.reputation.infrastructure.config;
 
 import com.innovify.skillswap.assessmentpeerreview.application.acl.AssessmentMetricsContextFacade;
+import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.AssessmentAttemptPassed;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.MiniProjectApprovedByAi;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseDeadlineMissed;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseResolved;
-import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
 import com.innovify.skillswap.credentialverification.application.acl.CredentialContextFacade;
 import com.innovify.skillswap.iam.application.acl.IamContextFacade;
 import com.innovify.skillswap.learningpathengine.application.acl.LearningPathContextFacade;
@@ -93,14 +93,18 @@ public class ReputationConfig {
             CredentialContextFacade credentialFacade,
             AssessmentMetricsContextFacade assessmentFacade,
             IamContextFacade iamFacade,
+            VerifierProfileContextFacade verifierProfileFacade,
             MessageSource messageSource) {
         return new PlatformMetricsQueryServiceImpl(reliabilityRepository, learningPathFacade, skillCatalogFacade,
-                credentialFacade, assessmentFacade, iamFacade, messageSource, Clock.systemUTC());
+                credentialFacade, assessmentFacade, iamFacade, verifierProfileFacade, messageSource,
+                Clock.systemUTC());
     }
 
     @Bean
-    public ReputationContextFacade reputationContextFacade(VerifierReliabilityRepository repository) {
-        return new ReputationContextFacadeImpl(repository);
+    public ReputationContextFacade reputationContextFacade(VerifierReliabilityRepository repository,
+                                                           VerifierProfileContextFacade verifierProfileFacade,
+                                                           VerifierReliabilityCalculator calculator) {
+        return new ReputationContextFacadeImpl(repository, verifierProfileFacade, calculator);
     }
 
     @Bean

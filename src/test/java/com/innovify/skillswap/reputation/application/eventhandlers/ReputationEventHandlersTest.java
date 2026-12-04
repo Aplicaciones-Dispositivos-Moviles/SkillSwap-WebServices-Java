@@ -2,8 +2,12 @@ package com.innovify.skillswap.reputation.application.eventhandlers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.AssessmentAttemptPassed;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.events.MiniProjectApprovedByAi;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseDeadlineMissed;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseResolved;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.CaseType;
+import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
 import com.innovify.skillswap.reputation.application.commandservices.ReputationCommandService;
 import com.innovify.skillswap.reputation.domain.model.ReputationError;
 import com.innovify.skillswap.reputation.domain.model.aggregates.StudentEmployabilityScore;
@@ -12,10 +16,6 @@ import com.innovify.skillswap.reputation.domain.model.commands.RecordAutomaticAp
 import com.innovify.skillswap.reputation.domain.model.commands.RecordCaseResolutionCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordMissedDeadlineCommand;
 import com.innovify.skillswap.reputation.domain.model.commands.RecordOverturnCommand;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.events.AssessmentAttemptPassed;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseDeadlineMissed;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.events.VerificationCaseResolved;
-import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.ReviewDecision;
 import com.innovify.skillswap.shared.application.Result;
 import java.util.ArrayList;
 import java.util.List;

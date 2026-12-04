@@ -1,5 +1,7 @@
 package com.innovify.skillswap.subscriptionbilling.application.acl;
 
+import java.time.Duration;
+
 /**
  * The limits of the plan a student is on right now, as other bounded contexts consume them. Exactly one of the two
  * review deadlines is set.
@@ -14,7 +16,17 @@ package com.innovify.skillswap.subscriptionbilling.application.acl;
 public record PlanLimitsView(String plan, int maxActiveRoutes, Integer maxTotalRoutes, int monthlyEscalations,
                              Integer reviewDeadlineHours, Integer reviewDeadlineBusinessDays) {
 
+    /** How long a student on the free plan waits after a failed quiz before trying the node again (R7). */
+    public static final Duration FREE_QUIZ_RETRY_WAIT = Duration.ofHours(24);
+    /** How long a student on the monthly (Premium) plan waits after a failed quiz before trying again (R7). */
+    public static final Duration PREMIUM_QUIZ_RETRY_WAIT = Duration.ofHours(4);
+
     public boolean isFree() {
         return "Free".equals(plan);
+    }
+
+    /** The wait after a failed quiz attempt before the next attempt on the same node: 24 h free, 4 h monthly. */
+    public Duration quizRetryWait() {
+        return isFree() ? FREE_QUIZ_RETRY_WAIT : PREMIUM_QUIZ_RETRY_WAIT;
     }
 }

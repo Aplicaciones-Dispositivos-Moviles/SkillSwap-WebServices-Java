@@ -1,6 +1,7 @@
 package com.innovify.skillswap.assessmentpeerreview.application.internal.commandservices;
 
 import com.innovify.skillswap.assessmentpeerreview.application.commandservices.DemonstrationEvaluationCommandService;
+import com.innovify.skillswap.assessmentpeerreview.application.internal.VerifierEnablementService;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.AssessmentPeerReviewError;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.aggregates.FinalDemonstration;
 import com.innovify.skillswap.assessmentpeerreview.domain.model.commands.ReviewFinalDemonstrationCommand;
@@ -9,9 +10,13 @@ import com.innovify.skillswap.assessmentpeerreview.domain.model.events.FinalDemo
 import com.innovify.skillswap.assessmentpeerreview.domain.model.valueobjects.DemonstrationStatus;
 import com.innovify.skillswap.assessmentpeerreview.domain.repositories.FinalDemonstrationRepository;
 import com.innovify.skillswap.credentialverification.application.acl.FileStorageContextFacade;
+import com.innovify.skillswap.learningpathengine.application.acl.LearningPathContextFacade;
+import com.innovify.skillswap.learningpathengine.application.acl.PathCompletionView;
 import com.innovify.skillswap.shared.application.Result;
 import com.innovify.skillswap.shared.domain.events.DomainEventPublisher;
+import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,10 +29,13 @@ import org.springframework.transaction.support.TransactionOperations;
 /**
  * Video and review of the final demonstration. Like the other command services it is not {@code @Transactional}.
  *
- * <p>The video is validated (size and real type, detected from its first bytes) and stored first, outside any
- * transaction; then, in one transaction with the demonstration locked, it is attached. If that fails the new file is
- * deleted, and when it replaces a previous video the old file is deleted once committed. The review is recorded with
- * the demonstration locked and {@code FinalDemonstrationReviewed} is published once it is committed.
+ * <p>The video is accepted only until the deadline of the demonstration (R5); a demonstration whose deadline passed
+ * without a video is stored as expired. The video is validated (size and real type, detected from its first bytes)
+ * and stored first, outside any transaction; then, in one transaction with the demonstration locked, it is attached.
+ * If that fails the new file is deleted, and when it replaces a previous video the old file is deleted once
+ * committed. The review is recorded with
+ * the demonstration locked and {@code FinalDemonstrationReviewed} is published once it is committed. An approval also
+ * enables the student as a verifier of every skill of the path, in the same transaction (R1).
  */
 @Service
 public class DemonstrationEvaluationCommandServiceImpl implements DemonstrationEvaluationCommandService {
@@ -38,17 +46,23 @@ public class DemonstrationEvaluationCommandServiceImpl implements DemonstrationE
 
     private final FinalDemonstrationRepository demonstrationRepository;
     private final FileStorageContextFacade fileStorage;
+    private final LearningPathContextFacade learningPathFacade;
+    private final VerifierEnablementService verifierEnablement;
     private final DomainEventPublisher eventPublisher;
     private final TransactionOperations transactions;
     private final AssessmentPeerReviewFailures failures;
 
     public DemonstrationEvaluationCommandServiceImpl(FinalDemonstrationRepository demonstrationRepository,
                                                      FileStorageContextFacade fileStorage,
+                                                     LearningPathContextFacade learningPathFacade,
+                                                     VerifierEnablementService verifierEnablement,
                                                      DomainEventPublisher eventPublisher,
                                                      TransactionOperations transactions,
                                                      MessageSource messageSource) {
         this.demonstrationRepository = demonstrationRepository;
         this.fileStorage = fileStorage;
+        this.learningPathFacade = learningPathFacade;
+        this.verifierEnablement = verifierEnablement;
         this.eventPublisher = eventPublisher;
         this.transactions = transactions;
         this.failures = new AssessmentPeerReviewFailures(messageSource);
@@ -67,6 +81,9 @@ public class DemonstrationEvaluationCommandServiceImpl implements DemonstrationE
             }
             if (!found.get().acceptsVideo()) {
                 return failures.failure(AssessmentPeerReviewError.DEMONSTRATION_CLOSED);
+            }
+            if (found.get().getDueAt().isBefore(Instant.now())) {
+                return transactions.execute(status -> rejectLate(command.demonstrationId()));
             }
 
             AssessmentPeerReviewError fileError = validateVideo(command);
@@ -98,6 +115,9 @@ public class DemonstrationEvaluationCommandServiceImpl implements DemonstrationE
                 if (!demonstration.acceptsVideo()) {
                     return failures.<FinalDemonstration>failure(AssessmentPeerReviewError.DEMONSTRATION_CLOSED);
                 }
+                if (demonstration.getDueAt().isBefore(Instant.now())) {
+                    return rejectLate(command.demonstrationId());
+                }
                 replaced[0] = demonstration.getVideoStorageReference();
                 demonstration.attachVideo(newReference, contentType, command.content().length);
                 return Result.success(demonstrationRepository.save(demonstration));
@@ -123,9 +143,11 @@ public class DemonstrationEvaluationCommandServiceImpl implements DemonstrationE
     @Override
     public Result<FinalDemonstration> handle(ReviewFinalDemonstrationCommand command) {
         try {
-            if (demonstrationRepository.findById(command.demonstrationId()).isEmpty()) {
+            Optional<FinalDemonstration> found = demonstrationRepository.findById(command.demonstrationId());
+            if (found.isEmpty()) {
                 return failures.failure(AssessmentPeerReviewError.DEMONSTRATION_NOT_FOUND);
             }
+            List<String> pathSkills = pathSkills(found.get());
 
             Result<FinalDemonstration> result = transactions.execute(status -> {
                 Optional<FinalDemonstration> locked = demonstrationRepository.findByIdForUpdate(
@@ -150,7 +172,12 @@ public class DemonstrationEvaluationCommandServiceImpl implements DemonstrationE
                     return failures.<FinalDemonstration>failure(invalid);
                 }
                 demonstration.review(command.score(), command.feedback());
-                return Result.success(demonstrationRepository.save(demonstration));
+                FinalDemonstration saved = demonstrationRepository.save(demonstration);
+                // R1: passing the final demonstration is what enables the student as a verifier of the path.
+                if (saved.getStatus() == DemonstrationStatus.APPROVED) {
+                    verifierEnablement.enable(saved.getStudentId(), pathSkills);
+                }
+                return Result.success(saved);
             });
 
             if (result.isSuccess()) {
@@ -164,6 +191,25 @@ public class DemonstrationEvaluationCommandServiceImpl implements DemonstrationE
             log.error("The final demonstration {} could not be reviewed", command.demonstrationId(), exception);
             return failures.failure(AssessmentPeerReviewFailures.toError(exception));
         }
+    }
+
+    /** The skills of the path of the demonstration; at least the skill of the demonstration itself. */
+    private List<String> pathSkills(FinalDemonstration demonstration) {
+        List<String> skills = learningPathFacade.getPathCompletion(demonstration.getLearningPathId())
+                .map(PathCompletionView::skillTags)
+                .orElse(List.of());
+        return skills.isEmpty() ? List.of(demonstration.getSkillTag()) : skills;
+    }
+
+    /**
+     * The deadline passed: the video is refused and, when the demonstration was still waiting for it, it is stored as
+     * expired. Runs inside the current transaction.
+     */
+    private Result<FinalDemonstration> rejectLate(int demonstrationId) {
+        demonstrationRepository.findByIdForUpdate(demonstrationId)
+                .filter(demonstration -> demonstration.isOverdue(Instant.now()))
+                .ifPresent(demonstration -> demonstrationRepository.save(demonstration.expire(Instant.now())));
+        return failures.failure(AssessmentPeerReviewError.DEMONSTRATION_DEADLINE_PASSED);
     }
 
     private static AssessmentPeerReviewError validateVideo(SubmitDemonstrationVideoCommand command) {

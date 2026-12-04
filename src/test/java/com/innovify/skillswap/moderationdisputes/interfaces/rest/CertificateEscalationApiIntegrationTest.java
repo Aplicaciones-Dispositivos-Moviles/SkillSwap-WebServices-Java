@@ -233,7 +233,7 @@ class CertificateEscalationApiIntegrationTest extends PostgresIntegrationTest {
 
         MvcResult result = upload(anaToken, jpeg("original"), "Ana Pérez García");
 
-        assertThat((String) read(result, "$.status")).isEqualTo("Unverified");
+        assertThat((String) read(result, "$.status")).isEqualTo("Verified");
         assertThat(queryString("SELECT count(*) FROM disputes")).isEqualTo("0");
     }
 
@@ -258,7 +258,7 @@ class CertificateEscalationApiIntegrationTest extends PostgresIntegrationTest {
     void upload_withTheHolderWrittenDifferently_isNotSuspicious() throws Exception {
         MvcResult result = upload(anaToken, jpeg("same-person"), "PEREZ GARCIA, ANA");
 
-        assertThat((String) read(result, "$.status")).isEqualTo("Unverified");
+        assertThat((String) read(result, "$.status")).isEqualTo("Verified");
         assertThat((Boolean) read(result, "$.holderNameMismatch")).isFalse();
         assertThat(queryString("SELECT count(*) FROM disputes")).isEqualTo("0");
     }
@@ -267,7 +267,7 @@ class CertificateEscalationApiIntegrationTest extends PostgresIntegrationTest {
     void upload_byAStudentWithoutARegisteredName_isNotCompared() throws Exception {
         MvcResult result = upload(bobToken, jpeg("bob-file"), "Luis Gómez");
 
-        assertThat((String) read(result, "$.status")).isEqualTo("Unverified");
+        assertThat((String) read(result, "$.status")).isEqualTo("Verified");
         assertThat((Boolean) read(result, "$.holderNameMismatch")).isFalse();
     }
 

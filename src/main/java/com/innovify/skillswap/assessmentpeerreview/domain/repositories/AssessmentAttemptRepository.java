@@ -25,4 +25,10 @@ public interface AssessmentAttemptRepository {
      * @param skillTag only the attempts of that skill; null for all
      */
     List<AssessmentAttempt> findRecentPassedExcludingStudent(int excludedStudentId, String skillTag, int limit);
+
+    /**
+     * When the latest failed attempt of the student on the node was completed (the node of the blueprint the attempt
+     * answered); empty when they never failed it.
+     */
+    Optional<Instant> findLatestFailedAt(int studentId, int pathNodeId);
 }

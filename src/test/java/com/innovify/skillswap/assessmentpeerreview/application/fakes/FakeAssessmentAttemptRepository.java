@@ -66,4 +66,16 @@ public class FakeAssessmentAttemptRepository implements AssessmentAttemptReposit
                 .filter(a -> !a.getCompletedAt().isBefore(from) && a.getCompletedAt().isBefore(to))
                 .toList();
     }
+
+    private final java.util.Map<String, java.time.Instant> failedAt = new java.util.HashMap<>();
+
+    /** Records that the student failed an attempt on the node at that moment (the fake does not know the nodes). */
+    public void failedAt(int studentId, int pathNodeId, java.time.Instant at) {
+        failedAt.put(studentId + ":" + pathNodeId, at);
+    }
+
+    @Override
+    public Optional<java.time.Instant> findLatestFailedAt(int studentId, int pathNodeId) {
+        return Optional.ofNullable(failedAt.get(studentId + ":" + pathNodeId));
+    }
 }

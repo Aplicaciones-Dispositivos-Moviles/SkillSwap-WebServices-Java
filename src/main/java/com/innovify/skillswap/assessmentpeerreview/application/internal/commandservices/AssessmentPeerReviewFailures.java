@@ -4,6 +4,7 @@ import com.innovify.skillswap.learningpathengine.application.acl.NodeCompletionO
 import com.innovify.skillswap.assessmentpeerreview.domain.model.AssessmentPeerReviewError;
 import com.innovify.skillswap.shared.application.Result;
 import com.innovify.skillswap.shared.domain.errors.ErrorCodes;
+import java.util.Map;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.dao.DataAccessException;
@@ -20,6 +21,12 @@ final class AssessmentPeerReviewFailures {
     <T> Result<T> failure(AssessmentPeerReviewError error) {
         String code = ErrorCodes.of(error);
         return Result.failure(error, messageSource.getMessage(code, null, code, LocaleContextHolder.getLocale()));
+    }
+
+    <T> Result<T> failure(AssessmentPeerReviewError error, Map<String, Object> details) {
+        String code = ErrorCodes.of(error);
+        return Result.failure(error, messageSource.getMessage(code, null, code, LocaleContextHolder.getLocale()),
+                details);
     }
 
     /** Persistence failures are database errors; anything else is unexpected. */

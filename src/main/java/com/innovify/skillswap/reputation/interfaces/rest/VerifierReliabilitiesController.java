@@ -1,5 +1,6 @@
 package com.innovify.skillswap.reputation.interfaces.rest;
 
+import com.innovify.skillswap.assessmentpeerreview.application.acl.VerifierProfileContextFacade;
 import com.innovify.skillswap.iam.domain.model.aggregates.User;
 import com.innovify.skillswap.reputation.application.queryservices.VerifierReliabilityQueryService;
 import com.innovify.skillswap.reputation.domain.model.ReputationError;
@@ -20,15 +21,21 @@ import org.springframework.web.bind.annotation.RestController;
 public class VerifierReliabilitiesController {
 
     private final VerifierReliabilityQueryService queryService;
+    private final VerifierProfileContextFacade verifierProfileFacade;
     private final MessageSource messageSource;
 
     public VerifierReliabilitiesController(VerifierReliabilityQueryService queryService,
+                                           VerifierProfileContextFacade verifierProfileFacade,
                                            MessageSource messageSource) {
         this.queryService = queryService;
+        this.verifierProfileFacade = verifierProfileFacade;
         this.messageSource = messageSource;
     }
 
-    /** The reliability of the verifier. 200, 403 (not the caller's) or 404 (no case resolved yet). */
+    /**
+     * The reliability of the verifier, with its rank, whether they are a founder and whether they are a Verificador
+     * senior right now. 200, 403 (not the caller's) or 404 (no case resolved yet).
+     */
     @GetMapping("/{verifierUserId}")
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<?> getByVerifierUserId(@PathVariable int verifierUserId,
@@ -40,6 +47,7 @@ public class VerifierReliabilitiesController {
         if (reliability.isEmpty()) {
             return ReputationErrorResponses.of(messageSource, ReputationError.REPUTATION_NOT_FOUND);
         }
-        return ResponseEntity.ok(ReputationResourceAssemblers.toResource(reliability.get()));
+        return ResponseEntity.ok(ReputationResourceAssemblers.toResource(reliability.get(),
+                verifierProfileFacade.isFounder(verifierUserId)));
     }
 }

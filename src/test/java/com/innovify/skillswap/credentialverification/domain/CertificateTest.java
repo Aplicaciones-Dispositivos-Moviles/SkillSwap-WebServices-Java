@@ -1,19 +1,18 @@
 package com.innovify.skillswap.credentialverification.domain;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.innovify.skillswap.credentialverification.domain.model.aggregates.Certificate;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.RiskAssessment;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationMethod;
 import com.innovify.skillswap.credentialverification.domain.model.valueobjects.VerificationStatus;
 import com.innovify.skillswap.shared.domain.exceptions.DomainException;
+import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import java.time.LocalDate;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CertificateTest {
 
@@ -153,13 +152,70 @@ class CertificateTest {
     // ---------- Risk assessment ----------
 
     @ParameterizedTest
-    @CsvSource({"0,UNVERIFIED", "30,UNVERIFIED", "49,UNVERIFIED", "50,SUSPICIOUS", "85,SUSPICIOUS"})
+    @CsvSource({"20,UNVERIFIED", "30,UNVERIFIED", "49,UNVERIFIED", "50,SUSPICIOUS", "85,SUSPICIOUS"})
     void assessRisk_setsTheStatusFromTheRiskLevel(int score, VerificationStatus expected) {
         Certificate certificate = newWithCompleteData().assessRisk(new RiskAssessment(score));
 
         assertThat(certificate.getStatus()).isEqualTo(expected);
         assertThat(certificate.getRiskAssessment().score()).isEqualTo(score);
         assertThat(certificate.getVerifiedAt()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0", "15", "19"})
+    void assessRisk_lowRisk_isVerifiedOnItsOwn(int score) {
+        Certificate certificate = newWithCompleteData().assessRisk(new RiskAssessment(score));
+
+        assertThat(certificate.getStatus()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(certificate.getVerifiedAt()).isNotNull();
+        assertThat(certificate.requiresReview()).isFalse();
+    }
+
+    @Test
+    void startReview_ofAMediumRiskCertificate_putsItUnderReview() {
+        Certificate certificate = newWithCompleteData().assessRisk(new RiskAssessment(30));
+        assertThat(certificate.requiresReview()).isTrue();
+
+        certificate.startReview();
+
+        assertThat(certificate.getStatus()).isEqualTo(VerificationStatus.UNDER_REVIEW);
+        assertThat(certificate.requiresReview()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0", "60"})
+    void startReview_ofALowOrHighRiskCertificate_throwsDomainException(int score) {
+        Certificate certificate = newWithCompleteData().assessRisk(new RiskAssessment(score));
+
+        assertThatThrownBy(certificate::startReview).isInstanceOf(DomainException.class);
+    }
+
+    @Test
+    void resolveReview_approved_verifiesTheCertificate() {
+        Certificate certificate = newWithCompleteData().assessRisk(new RiskAssessment(30)).startReview();
+
+        certificate.resolveReview(true, "ignored");
+
+        assertThat(certificate.getStatus()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(certificate.getVerifiedAt()).isNotNull();
+        assertThat(certificate.getResolutionNotes()).isNull();
+    }
+
+    @Test
+    void resolveReview_rejected_rejectsTheCertificateWithTheNotes() {
+        Certificate certificate = newWithCompleteData().assessRisk(new RiskAssessment(30)).startReview();
+
+        certificate.resolveReview(false, "The issuer has no record of it.");
+
+        assertThat(certificate.getStatus()).isEqualTo(VerificationStatus.REJECTED);
+        assertThat(certificate.getResolutionNotes()).isEqualTo("The issuer has no record of it.");
+    }
+
+    @Test
+    void resolveReview_ofACertificateNotUnderReview_throwsDomainException() {
+        Certificate certificate = newWithCompleteData().assessRisk(new RiskAssessment(30));
+
+        assertThatThrownBy(() -> certificate.resolveReview(true, null)).isInstanceOf(DomainException.class);
     }
 
     @Test

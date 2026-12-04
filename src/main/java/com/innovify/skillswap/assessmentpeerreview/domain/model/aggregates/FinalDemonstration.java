@@ -9,33 +9,31 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
 /**
- * The final demonstration of a completed path: the student chooses a modality and a moment, and a verifier enabled
- * in a skill of the path is assigned (US28). The rules that depend on other contexts (the path is completed, who
- * owns it, which verifier is available) are checked by the application layer; here only the demonstration itself is
- * valid or not.
+ * The final demonstration of a completed path: the student starts it choosing a modality, and a verifier enabled in
+ * a skill of the path is assigned (US28). The rules that depend on other contexts (the path is completed, who owns
+ * it, which verifier is available) are checked by the application layer; here only the demonstration itself is valid
+ * or not.
  *
- * <p>It is scheduled at least {@link #MIN_LEAD_TIME} ahead and can be rescheduled or cancelled while it is
- * {@link DemonstrationStatus#SCHEDULED}. The student then uploads the video of the demonstration (US29), which can be
- * replaced until the verifier reviews it. The verifier scores it with the rubric: {@link #PASSING_SCORE} or more
- * approves it, less rejects it and needs a feedback.
+ * <p>It starts right away and is due after the time limit of its modality (R5): 3 days for an advanced project, 24
+ * hours for a supervised exam. Until then the student uploads the video of the demonstration (US29), which can be
+ * replaced until the verifier reviews it, or cancels it while no video was uploaded. When the deadline passes without
+ * a video the demonstration {@linkplain #expire(Instant) expires}. The verifier scores the video with the rubric:
+ * {@link #PASSING_SCORE} or more approves it, less rejects it and needs a feedback.
  */
 @Entity
 @Table(name = "final_demonstrations")
 public class FinalDemonstration {
-
-    /** How far in the future the demonstration must be scheduled. */
-    public static final Duration MIN_LEAD_TIME = Duration.ofHours(24);
 
     /** The score (0 to 100) from which the verifier approves the demonstration. */
     public static final int PASSING_SCORE = 70;
 
     public static final int MAX_FEEDBACK_LENGTH = 1000;
     public static final int MAX_VIDEO_REFERENCE_LENGTH = 300;
+    public static final int MAX_INSTRUCTIONS_LENGTH = 2000;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -60,10 +58,19 @@ public class FinalDemonstration {
     @Column(name = "modality", nullable = false, length = 30)
     private DemonstrationModality modality;
 
-    @Column(name = "scheduled_at", nullable = false)
-    private Instant scheduledAt;
+    /** When the student started the demonstration. */
+    @Column(name = "started_at", nullable = false)
+    private Instant startedAt;
 
-    /** Stored as "Scheduled", "VideoSubmitted", "Approved", "Rejected" or "Cancelled". */
+    /** Until when the video is accepted: {@link #startedAt} plus the time limit of the modality. */
+    @Column(name = "due_at", nullable = false)
+    private Instant dueAt;
+
+    /** What the student has to do, fixed per modality and written with the skills of the path when it started. */
+    @Column(name = "instructions", nullable = false, length = MAX_INSTRUCTIONS_LENGTH)
+    private String instructions;
+
+    /** Stored as "Scheduled", "VideoSubmitted", "Approved", "Rejected", "Cancelled" or "Expired". */
     @Column(name = "status", nullable = false, length = 30)
     private DemonstrationStatus status;
 
@@ -101,10 +108,13 @@ public class FinalDemonstration {
     }
 
     /**
-     * @throws DomainException when an id is not valid, the skill is empty, or the modality or the moment is missing
+     * Starts the demonstration at {@code startedAt}; it is due after the time limit of the modality.
+     *
+     * @throws DomainException when an id is not valid, the skill is empty, the modality or the start is missing, or
+     *                         the instructions are empty or longer than {@value #MAX_INSTRUCTIONS_LENGTH} characters
      */
     public FinalDemonstration(int studentId, int learningPathId, String skillTag, int verifierUserId,
-                              DemonstrationModality modality, Instant scheduledAt) {
+                              DemonstrationModality modality, Instant startedAt, String instructions) {
         if (studentId <= 0) {
             throw new DomainException("The demonstration must refer to a valid student.");
         }
@@ -124,8 +134,13 @@ public class FinalDemonstration {
         if (modality == null) {
             throw new DomainException("The modality of the demonstration is required.");
         }
-        if (scheduledAt == null) {
-            throw new DomainException("The moment of the demonstration is required.");
+        if (startedAt == null) {
+            throw new DomainException("The start of the demonstration is required.");
+        }
+        String text = instructions == null ? "" : instructions.strip();
+        if (text.isEmpty() || text.length() > MAX_INSTRUCTIONS_LENGTH) {
+            throw new DomainException("The instructions of the demonstration are required and cannot exceed %d "
+                    .formatted(MAX_INSTRUCTIONS_LENGTH) + "characters.");
         }
 
         this.studentId = studentId;
@@ -133,7 +148,9 @@ public class FinalDemonstration {
         this.skillTag = skill;
         this.verifierUserId = verifierUserId;
         this.modality = modality;
-        this.scheduledAt = scheduledAt.truncatedTo(ChronoUnit.MICROS);
+        this.startedAt = startedAt.truncatedTo(ChronoUnit.MICROS);
+        this.dueAt = this.startedAt.plus(modality.timeLimit());
+        this.instructions = text;
         this.status = DemonstrationStatus.SCHEDULED;
         this.createdAt = now();
         this.updatedAt = createdAt;
@@ -163,12 +180,29 @@ public class FinalDemonstration {
         return modality;
     }
 
-    public Instant getScheduledAt() {
-        return scheduledAt;
+    public Instant getStartedAt() {
+        return startedAt;
     }
 
+    public Instant getDueAt() {
+        return dueAt;
+    }
+
+    public String getInstructions() {
+        return instructions;
+    }
+
+    /** The stored status; see {@link #statusAt(Instant)} for the one to show. */
     public DemonstrationStatus getStatus() {
         return status;
+    }
+
+    /**
+     * The status as of {@code now}: {@link DemonstrationStatus#EXPIRED} once the deadline passed without a video,
+     * even before the scheduler stores it; otherwise the stored one.
+     */
+    public DemonstrationStatus statusAt(Instant now) {
+        return isOverdue(now) ? DemonstrationStatus.EXPIRED : status;
     }
 
     public Instant getCreatedAt() {
@@ -236,22 +270,21 @@ public class FinalDemonstration {
         return status == DemonstrationStatus.SCHEDULED;
     }
 
-    /** Whether {@code moment} is far enough from {@code now} to schedule a demonstration at it. */
-    public static boolean isFarEnough(Instant moment, Instant now) {
-        return moment != null && !moment.isBefore(now.plus(MIN_LEAD_TIME));
+    /** Whether the deadline passed at {@code now} while it was still waiting for the video. */
+    public boolean isOverdue(Instant now) {
+        return status == DemonstrationStatus.SCHEDULED && now != null && now.isAfter(dueAt);
     }
 
     /**
-     * Moves the demonstration to another moment.
+     * Marks the demonstration expired: its deadline passed without a video, so the student can start another one.
      *
-     * @throws DomainException when it is not scheduled or the moment is missing
+     * @throws DomainException when it is not waiting for the video or its deadline did not pass yet
      */
-    public FinalDemonstration reschedule(Instant newMoment) {
-        requireScheduled();
-        if (newMoment == null) {
-            throw new DomainException("The moment of the demonstration is required.");
+    public FinalDemonstration expire(Instant now) {
+        if (!isOverdue(now)) {
+            throw new DomainException("Only a demonstration whose deadline passed without a video can expire.");
         }
-        this.scheduledAt = newMoment.truncatedTo(ChronoUnit.MICROS);
+        this.status = DemonstrationStatus.EXPIRED;
         this.updatedAt = now();
         return this;
     }
@@ -267,11 +300,15 @@ public class FinalDemonstration {
     /**
      * Stores the video of the demonstration, replacing the previous one while it is not reviewed.
      *
-     * @throws DomainException when the demonstration does not accept a video or the data of the video is not valid
+     * @throws DomainException when the demonstration does not accept a video, its deadline passed, or the data of the
+     *                         video is not valid
      */
     public FinalDemonstration attachVideo(String storageReference, String contentType, long sizeBytes) {
         if (!acceptsVideo()) {
             throw new DomainException("This demonstration cannot receive a video.");
+        }
+        if (now().isAfter(dueAt)) {
+            throw new DomainException("The deadline of the demonstration has passed.");
         }
         String reference = storageReference == null ? "" : storageReference.strip();
         if (reference.isEmpty() || reference.length() > MAX_VIDEO_REFERENCE_LENGTH) {

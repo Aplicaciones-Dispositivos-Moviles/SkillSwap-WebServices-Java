@@ -59,6 +59,11 @@ public class FakeVerifierProfileRepository implements VerifierProfileRepository 
     }
 
     @Override
+    public List<VerifierProfile> findValidFounders() {
+        return profiles.stream().filter(p -> p.isFounder() && p.isVerified()).toList();
+    }
+
+    @Override
     public List<VerifierProfile> findAll() {
         return List.copyOf(profiles);
     }

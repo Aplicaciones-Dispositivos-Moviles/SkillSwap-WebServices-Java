@@ -50,7 +50,8 @@ class AssessmentBlueprintCommandServiceImplTest {
         };
 
         LocaleContextHolder.setLocale(Locale.US);
-        service = new AssessmentBlueprintCommandServiceImpl(paths, blueprints, generator, counting, messages, false);
+        service = new AssessmentBlueprintCommandServiceImpl(paths, blueprints, generator, counting, messages, false,
+                (studentId, nodeId) -> java.util.Optional.empty());
     }
 
     @AfterEach
